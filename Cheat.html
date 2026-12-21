@@ -789,73 +789,131 @@
                     opener.SceneManager.resume();
                 });
             }
-            function populateItems(file, target, isSwitch) {
-                isSwitch = isSwitch || false;
-                $('#weaponLoader, #armorLoader, #itemLoader, #variableLoader, #switchLoader').empty();
-                var fileType = file.substring(file.lastIndexOf('/') + 1);
-                var openerType;
-                if (fileType == "weapons.json") {
-                    openerType = opener.$gameParty._weapons;
-                } else if (fileType == "armors.json") {
-                    openerType = opener.$gameParty._armors;
-                } else if (fileType == "items.json") {
-                    openerType = opener.$gameParty._items;
-                } else if (fileType == "system.json") {
-                    if (isSwitch == true) {
-                        openerType = opener.$gameSwitches._data;
-                    } else {
-                        openerType = opener.$gameVariables._data;
-                    }
-                }
-                $.ajax({
-                    type: 'GET',
-                    url: file,
-                    data: { get_param: 'value' },
-                    dataType: 'json',
-                    success: function (data) {
-                        if (fileType == "system.json") {
-                            var datatype = data.variables;
-                            if (target == "#switchLoader") {
-                                datatype = data.switches;
-                            }
-                            $.each(datatype, function (i, obj) {
-                                if (i != null) {
-                                    if (obj != null && obj != "") {
-                                        var inPosession = 0;
-                                        if (openerType[i] != undefined) {
-                                            inPosession = openerType[i];
-                                        }
-                                        var showPosession = 'False';
-                                        if (inPosession == 0) {
-                                            showPosession = 'False';
-                                        } else if (inPosession == 1) {
-                                            showPosession = 'True';
-                                        }
-                                        if (isSwitch == true) {
-                                            $(target).append('<div class="item" data-id="' + i + '"><span class="itemName"><b class=index>'+i+'</b><b class="itemHas" data-has="' + inPosession + '">(' + showPosession + ')</b>' + obj + '</span><a href="javascript:void(0);" draggable="false" class="boolean" data-id="' + i + '" data-name="' + obj + '" data-type="' + fileType + '">Set</a></div>');
-                                        } else {
-                                            $(target).append('<div class="item" data-id="' + i + '"><a href="javascript:void(0);" draggable="false" class="addToFav"></a><span class="itemName"><b class=index>'+i+'</b><b class="itemHas" data-has="' + inPosession + '">(' + inPosession + ')</b>' + obj + '</span><a href="javascript:void(0);" draggable="false" class="addToItem">+' + easyEdit + '</a><a href="javascript:void(0);" draggable="false" class="removeFromItem">-' + easyEdit + '</a><a href="javascript:void(0);" draggable="false" class="addItemVariable" data-id="' + i + '" data-name="' + obj + '" data-type="' + fileType + '">Set</a></div>');
-                                        }
-                                    }
-                                }
-                            });
-                        } else {
-                            $.each(data.slice(1), function (i, obj) {
-                                if (obj.id != null) {
-                                    if (obj.name != "" && obj.name != "") {
-                                        var inPosession = 0;
-                                        if (openerType[obj.id] != undefined) {
-                                            inPosession = openerType[obj.id];
-                                        }
-                                        $(target).append('<div class="item" data-id="' + obj.id + '"><a href="javascript:void(0);" draggable="false" class="addToFav"></a><span class="itemName"><b class=index>'+i+'</b><b class="itemHas" data-has="' + inPosession + '">(' + inPosession + ')</b>' + obj.name + '</span><a href="javascript:void(0);" draggable="false" class="addToItem">+' + easyEdit + '</a><a href="javascript:void(0);" draggable="false" class="removeFromItem">-' + easyEdit + '</a><a href="javascript:void(0);" draggable="false" class="addItem" data-id="' + obj.id + '" data-name="' + obj.name + '" data-type="' + fileType + '">Add</a></div>');
-                                    }
-                                }
-                            });
-                        }
-                        refreshGold();
-                    }
-                });
+function populateItems(file, target, isSwitch) {
+    // Default isSwitch to false when not provided
+    isSwitch = isSwitch || false;
+
+    // Clear only the target loader (avoid wiping other tabs)
+    $(target).empty();
+
+    // Determine the filename (e.g., "system.json", "weapons.json")
+    var fileType = file.substring(file.lastIndexOf('/') + 1);
+
+    // Choose which runtime array to read values from depending on fileType
+    var openerType;
+    if (fileType === "weapons.json") {
+        openerType = opener.$gameParty._weapons;
+    } else if (fileType === "armors.json") {
+        openerType = opener.$gameParty._armors;
+    } else if (fileType === "items.json") {
+        openerType = opener.$gameParty._items;
+    } else if (fileType === "system.json") {
+        // system.json contains variables and switches metadata;
+        // choose runtime array for variables or switches
+        if (isSwitch === true || target === "#switchLoader") {
+            openerType = opener.$gameSwitches._data;
+        } else {
+            openerType = opener.$gameVariables._data;
+        }
+    }
+
+    // If this is system.json, use the in-memory $dataSystem labels instead of AJAX file read
+    if (fileType === "system.json") {
+        // Use opener.$dataSystem which is already loaded by RPG Maker MV
+        var systemData = opener.$dataSystem || {};
+        var datatype = systemData.variables || [];
+
+        // If target is switch loader, use switches array
+        if (isSwitch === true || target === "#switchLoader") {
+            datatype = systemData.switches || [];
+        }
+
+        // Iterate over variables or switches from $dataSystem
+        $.each(datatype, function (i, label) {
+            // Skip null/empty indices (RPG Maker arrays can contain nulls)
+            if (i == null) return;
+            if (!label) return;
+
+            // Read current runtime value (0/1 for switches, numeric for variables)
+            var inPosession = 0;
+            if (openerType && openerType[i] !== undefined) {
+                inPosession = openerType[i];
             }
+
+            // Convert boolean-like values to readable labels for switches
+            var showPosession = (inPosession == 1) ? 'True' : 'False';
+
+            // Build DOM for switches (boolean) or variables (numeric)
+            if (isSwitch === true || target === "#switchLoader") {
+                // Switch row: show index, True/False, name and a Set button
+                $(target).append(
+                    '<div class="item" data-id="' + i + '">' +
+                        '<span class="itemName"><b class=index>' + i + '</b>' +
+                        '<b class="itemHas" data-has="' + inPosession + '">(' + showPosession + ')</b>' +
+                        label + '</span>' +
+                        '<a href="javascript:void(0);" draggable="false" class="boolean" data-id="' + i + '" data-name="' + label + '" data-type="' + fileType + '">Set</a>' +
+                    '</div>'
+                );
+            } else {
+                // Variable row: show index, numeric value, name and edit controls
+                $(target).append(
+                    '<div class="item" data-id="' + i + '">' +
+                        '<a href="javascript:void(0);" draggable="false" class="addToFav"></a>' +
+                        '<span class="itemName"><b class=index>' + i + '</b>' +
+                        '<b class="itemHas" data-has="' + inPosession + '">(' + inPosession + ')</b>' +
+                        label + '</span>' +
+                        '<a href="javascript:void(0);" draggable="false" class="addToItem">+' + easyEdit + '</a>' +
+                        '<a href="javascript:void(0);" draggable="false" class="removeFromItem">-' + easyEdit + '</a>' +
+                        '<a href="javascript:void(0);" draggable="false" class="addItemVariable" data-id="' + i + '" data-name="' + label + '" data-type="' + fileType + '">Set</a>' +
+                    '</div>'
+                );
+            }
+        });
+
+        // Keep gold display in sync
+        refreshGold();
+
+    } else {
+        // Non-system files (weapons, armors, items) — use AJAX to load the JSON file
+        $.ajax({
+            type: 'GET',
+            url: file,
+            dataType: 'json',
+            success: function (data) {
+                // RPG Maker data arrays usually start at index 1, so slice(1)
+                $.each(data.slice(1), function (i, obj) {
+                    if (!obj || obj.id == null) return;
+                    if (!obj.name) return;
+
+                    // Read current runtime possession count for this id
+                    var inPosession = 0;
+                    if (openerType && openerType[obj.id] !== undefined) {
+                        inPosession = openerType[obj.id];
+                    }
+
+                    // Build DOM row for the item/weapon/armor
+                    $(target).append(
+                        '<div class="item" data-id="' + obj.id + '">' +
+                            '<a href="javascript:void(0);" draggable="false" class="addToFav"></a>' +
+                            '<span class="itemName"><b class=index>' + i + '</b>' +
+                            '<b class="itemHas" data-has="' + inPosession + '">(' + inPosession + ')</b>' +
+                            obj.name + '</span>' +
+                            '<a href="javascript:void(0);" draggable="false" class="addToItem">+' + easyEdit + '</a>' +
+                            '<a href="javascript:void(0);" draggable="false" class="removeFromItem">-' + easyEdit + '</a>' +
+                            '<a href="javascript:void(0);" draggable="false" class="addItem" data-id="' + obj.id + '" data-name="' + obj.name + '" data-type="' + fileType + '">Add</a>' +
+                        '</div>'
+                    );
+                });
+
+                // Keep gold display in sync
+                refreshGold();
+            },
+            error: function (xhr, status, err) {
+                console.error("Failed to load " + file + ":", status, err);
+            }
+        });
+    }
+}
             $('.search').on('click', function () {
                 if ($(this).val() == "Click to search") {
                     $(this).val('');
