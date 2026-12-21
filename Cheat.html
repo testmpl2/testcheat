@@ -418,8 +418,10 @@
                 }
                 var PrevValue;
                 if (fileType == "system.json" && isBoolean) {
-                    PrevValue = $('#switchLoader [data-id="' + id + '"][data-type="' + fileType + '"]').siblings('.itemName').children('.itemHas').attr('data-has');
-                    $('#switchLoader [data-id="' + id + '"][data-type="' + fileType + '"]').parent('.item').html('<span class="itemName"><b class="index">' + id + '</b><b class="itemHas" data-has="' + inPosession + '">(' + showPosession + ')</b>' + inName + '</span><a href="javascript:void(0);" draggable="false" class="boolean" data-id="' + id + '" data-name="' + inName + '" data-type="' + fileType + '">' + buttonText + '</a>');
+                    var switchRow = $('#switchLoader [data-id="' + id + '"][data-type="' + fileType + '"]').parent('.item');
+                    var itemIndex = switchRow.children('.itemName').children('.index').text() || id;
+                    PrevValue = switchRow.children('.itemName').children('.itemHas').attr('data-has');
+                    switchRow.html('<span class="itemName"><b class="index">' + itemIndex + '</b><b class="itemHas" data-has="' + inPosession + '">(' + showPosession + ')</b>' + inName + '</span><a href="javascript:void(0);" draggable="false" class="boolean" data-id="' + id + '" data-name="' + inName + '" data-type="' + fileType + '">' + buttonText + '</a>');
 
                     if (inPosession == "0" | inPosession == "false") {
                         inPosession = "False";
@@ -432,8 +434,13 @@
                         PrevValue = "True";
                     }
                 } else {
-                    PrevValue = $('[data-id="' + id + '"][data-type="' + fileType + '"]').not('.boolean').siblings('.itemName').children('.itemHas').attr('data-has');
-                    $('[data-id="' + id + '"][data-type="' + fileType + '"]').not('.boolean').parent('.item').html('<a href="javascript:void(0);" draggable="false" class="addToFav"></a><span class="itemName"><b class="index">' + id + '</b><b class="itemHas" data-has="' + inPosession + '">(' + inPosession + ')</b>' + inName + '</span><a href="javascript:void(0);" draggable="false" class="addToItem">+' + easyEdit + '</a><a href="javascript:void(0);" draggable="false" class="removeFromItem">-' + easyEdit + '</a><a href="javascript:void(0);" draggable="false" class="' + buttonClass + '" data-id="' + id + '" data-name="' + inName + '" data-type="' + fileType + '">' + buttonText + '</a>');
+                    var variableRows = $('[data-id="' + id + '"][data-type="' + fileType + '"]').not('.boolean').parent('.item');
+                    PrevValue = variableRows.children('.itemName').children('.itemHas').attr('data-has');
+                    variableRows.each(function () {
+                        var itemIndex = $(this).children('.itemName').children('.index').text();
+                        var indexMarkup = itemIndex ? '<b class="index">' + itemIndex + '</b>' : '';
+                        $(this).html('<a href="javascript:void(0);" draggable="false" class="addToFav"></a><span class="itemName">' + indexMarkup + '<b class="itemHas" data-has="' + inPosession + '">(' + inPosession + ')</b>' + inName + '</span><a href="javascript:void(0);" draggable="false" class="addToItem">+' + easyEdit + '</a><a href="javascript:void(0);" draggable="false" class="removeFromItem">-' + easyEdit + '</a><a href="javascript:void(0);" draggable="false" class="' + buttonClass + '" data-id="' + id + '" data-name="' + inName + '" data-type="' + fileType + '">' + buttonText + '</a>');
+                    });
                 }
                 log(inName, logType, PrevValue, inPosession);
             }
