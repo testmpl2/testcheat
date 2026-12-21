@@ -115,11 +115,11 @@
 
                 }
             }, 500);
-            function log(Name, Type, PrevValue, NewValue) {
+            function log(Name, Type, PrevValue, NewValue, ID) {
                 var CT = new Date();
                 if (PrevValue != NewValue) {
                     $('.logText').append('[ ' + Type + ' | ' + ('0' + CT.getHours()).slice(-2) + ":" + ('0' + CT.getMinutes()).slice(-2) + ":" + ('0' + CT.getSeconds()).slice(-2) + ' ]').append('\n');
-                    $('.logText').append(Name + ' : ( ' + PrevValue + ' ) -> ( ' + NewValue + ' )').append('\n\n');
+                    $('.logText').append(ID + '. ' + Name + ' : ( ' + PrevValue + ' ) -> ( ' + NewValue + ' )').append('\n\n');
 
                     $('.logText').scrollTop($('.logText')[0].scrollHeight - $('.logText').height());
                 }
@@ -290,7 +290,7 @@
                         $(this).children('.itemName').children('.itemHas').attr('data-has', inPosession);
                         $(this).children('.itemName').children('.itemHas').text("(" + inPosession + ")");
                         if (PrevValue != inPosession && !isNaN(PrevValue) || !isNaN(inPosession)) {
-                            log(inName, logType, PrevValue, inPosession);
+                            log(inName, logType, PrevValue, inPosession, id);
                         }
                     });
                 }
@@ -331,7 +331,7 @@
                         }
 
                         if (PrevValue.toLowerCase() != inPosession.toLowerCase()) {
-                            log(inName, logType, PrevValue, inPosession);
+                            log(inName, logType, PrevValue, inPosession, id);
                         }
                     });
                 }
@@ -442,7 +442,7 @@
                         $(this).html('<a href="javascript:void(0);" draggable="false" class="addToFav"></a><span class="itemName">' + indexMarkup + '<b class="itemHas" data-has="' + inPosession + '">(' + inPosession + ')</b>' + inName + '</span><a href="javascript:void(0);" draggable="false" class="addToItem">+' + easyEdit + '</a><a href="javascript:void(0);" draggable="false" class="removeFromItem">-' + easyEdit + '</a><a href="javascript:void(0);" draggable="false" class="' + buttonClass + '" data-id="' + id + '" data-name="' + inName + '" data-type="' + fileType + '">' + buttonText + '</a>');
                     });
                 }
-                log(inName, logType, PrevValue, inPosession);
+                log(inName, logType, PrevValue, inPosession, id);
             }
             //       (ID of item, Amount ot add)
             function addItem(id, value, fileType, set, isBoolean) {
