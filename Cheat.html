@@ -150,7 +150,7 @@
                     var actorMP = opener.$gameActors.actor(aCount).mp;
                     var actorLevel = opener.$gameActors.actor(aCount).level;
                     var actorExp = opener.$gameActors.actor(aCount).currentExp();
-                    var ActorHTML = '<div class="actorItem" data-id="' + aCount + '"><span class="actorName"><i class="fas fa-user"></i>&nbsp;' + actorName + '</span><span class="itemName"><b class="itemHas">' + actorHP + '</b>HP</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="HP">Set</a><span class="itemName"><b class="itemHas">' + actorMP + '</b>MP</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="MP">Set</a><span class="itemName"><b class="itemHas">' + actorLevel + '</b>Level</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="LVL">Set</a><span class="itemName"><b class="itemHas">' + actorExp + '</b>EXP</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="EXP">Add EXP</a><span class="itemName">Add levels</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="ADDLEVELS">Add Levels</a><actorParam></div>';
+                    var ActorHTML = '<div class="actorItem" data-id="' + aCount + '"><span class="actorName"><i class="fas fa-user"></i>&nbsp;' + actorName + '</span><span class="itemName"><b class="itemHas">' + actorHP + '</b>HP</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="HP">Set</a><span class="itemName"><b class="itemHas">' + actorMP + '</b>MP</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="MP">Set</a><span class="itemName"><b class="itemHas">' + actorLevel + '</b>Level</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="LVL">Set</a><span class="itemName"><b class="itemHas">' + actorExp + '</b>EXP</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="EXP">Add EXP</a><span class="itemName">Add levels</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="ADDLEVELS">Add Levels</a><span class="itemName">Skills</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="SKILL">Add skill</a><actorParam></div>';
                     var ParamHTML = '<label class="ActorStat"><span><b>(MaxHP)</b> Maximum HP</span><input type="number" min=0 max=9999 class="MaxHP" value="' + getParam(aCount, 0) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(MaxMP)</b> Maximum MP</span><input type="number" min=0 max=9999 class="MaxMP" value="' + getParam(aCount, 1) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(ATK)</b> Attack</span><input type="number" min=0 max=9999 class="ATK" value="' + getParam(aCount, 2) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(DEF)</b> Defense</span><input type="number" min=0 max=9999 class="DEF" value="' + getParam(aCount, 3) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(MAT)</b> Magic Attack</span><input type="number" min=0 max=9999 class="MAT" value="' + getParam(aCount, 4) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(MDEF)</b> Magic Defense</span><input type="number" min=0 max=9999 class="MDEF" value="' + getParam(aCount, 5) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(AGI)</b> Agility</span><input type="number" min=0 max=9999 class="AGI" value="' + getParam(aCount, 6) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(LUK)</b> Luck</span><input type="number" min=0 max=9999 class="LUK" value="' + getParam(aCount, 7) + '" data-id="' + aCount + '"></label>';
                     try {
                         opener.$gameActors.actor(aCount).setParam(1, getParam(aCount, 1));
@@ -571,6 +571,22 @@
                     value = prompt("How many levels to add?", 1);
                     if (value != null && value !== "" && !isNaN(value) && parseInt(value, 10) > 0) {
                         actor.changeLevel(actor.level + parseInt(value, 10), false);
+                    }
+                } else if (type == "SKILL") {
+                    actor = opener.$gameActors.actor(id);
+                    var skillList = opener.$dataSkills.filter(function (skill) {
+                        return skill && skill.id;
+                    }).map(function (skill) {
+                        return skill.id + ": " + skill.name;
+                    }).join("\n");
+                    value = prompt("Enter the skill ID to add:\n" + skillList, "");
+                    if (value != null) {
+                        var skillId = /^\d+$/.test(value) ? parseInt(value, 10) : 0;
+                        if (!skillId || !opener.$dataSkills[skillId]) {
+                            alert("Enter a valid skill ID from the list.");
+                        } else {
+                            actor.learnSkill(skillId);
+                        }
                     }
                 }
                 refreshActor();
