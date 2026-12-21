@@ -339,7 +339,7 @@
             function getMaps() {
                 $.each(opener.$dataMapInfos, function (i, obj) {
                     if (i != 0 && opener.$dataMapInfos[i]) {
-                        $('.selMap').append('<option value="' + opener.$dataMapInfos[i].id + '">' + opener.$dataMapInfos[i].name + '</option>');
+                        $('.selMap').append('<option value="' + obj.id + '">' + obj.id + ': ' + obj.name + '</option>');
                     }
                 });
                 updateMap();
