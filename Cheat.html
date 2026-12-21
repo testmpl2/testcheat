@@ -149,7 +149,8 @@
                     var actorHP = opener.$gameActors.actor(aCount).hp;
                     var actorMP = opener.$gameActors.actor(aCount).mp;
                     var actorLevel = opener.$gameActors.actor(aCount).level;
-                    var ActorHTML = '<div class="actorItem" data-id="' + aCount + '"><span class="actorName"><i class="fas fa-user"></i>&nbsp;' + actorName + '</span><span class="itemName"><b class="itemHas">' + actorHP + '</b>HP</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="HP">Set</a><span class="itemName"><b class="itemHas">' + actorMP + '</b>MP</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="MP">Set</a><span class="itemName"><b class="itemHas">' + actorLevel + '</b>Level</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="LVL">Set</a><actorParam></div>';
+                    var actorExp = opener.$gameActors.actor(aCount).currentExp();
+                    var ActorHTML = '<div class="actorItem" data-id="' + aCount + '"><span class="actorName"><i class="fas fa-user"></i>&nbsp;' + actorName + '</span><span class="itemName"><b class="itemHas">' + actorHP + '</b>HP</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="HP">Set</a><span class="itemName"><b class="itemHas">' + actorMP + '</b>MP</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="MP">Set</a><span class="itemName"><b class="itemHas">' + actorLevel + '</b>Level</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="LVL">Set</a><span class="itemName"><b class="itemHas">' + actorExp + '</b>EXP</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="EXP">Add EXP</a><span class="itemName">Add levels</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="ADDLEVELS">Add Levels</a><actorParam></div>';
                     var ParamHTML = '<label class="ActorStat"><span><b>(MaxHP)</b> Maximum HP</span><input type="number" min=0 max=9999 class="MaxHP" value="' + getParam(aCount, 0) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(MaxMP)</b> Maximum MP</span><input type="number" min=0 max=9999 class="MaxMP" value="' + getParam(aCount, 1) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(ATK)</b> Attack</span><input type="number" min=0 max=9999 class="ATK" value="' + getParam(aCount, 2) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(DEF)</b> Defense</span><input type="number" min=0 max=9999 class="DEF" value="' + getParam(aCount, 3) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(MAT)</b> Magic Attack</span><input type="number" min=0 max=9999 class="MAT" value="' + getParam(aCount, 4) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(MDEF)</b> Magic Defense</span><input type="number" min=0 max=9999 class="MDEF" value="' + getParam(aCount, 5) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(AGI)</b> Agility</span><input type="number" min=0 max=9999 class="AGI" value="' + getParam(aCount, 6) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(LUK)</b> Luck</span><input type="number" min=0 max=9999 class="LUK" value="' + getParam(aCount, 7) + '" data-id="' + aCount + '"></label>';
                     try {
                         opener.$gameActors.actor(aCount).setParam(1, getParam(aCount, 1));
@@ -168,11 +169,13 @@
                     var actorHP = opener.$gameActors._data[i]._hp;
                     var actorMP = opener.$gameActors._data[i]._mp;
                     var actorLevel = opener.$gameActors._data[i]._level;
+                    var actorExp = opener.$gameActors._data[i].currentExp();
 
                     try {
                         $(this).children('.itemName')[0].children[0].innerText = actorHP; //HP
                         $(this).children('.itemName')[1].children[0].innerText = actorMP; //MP
                         $(this).children('.itemName')[2].children[0].innerText = actorLevel; //Level
+                        $(this).children('.itemName')[3].children[0].innerText = actorExp; //EXP
                     } catch (err) { }
 
                     if (focused !== "MaxHP") {
@@ -556,6 +559,18 @@
                         } catch (err) {
                             opener.$gameActors._data[id]._level = parseInt(value);
                         }
+                    }
+                } else if (type == "EXP") {
+                    actor = opener.$gameActors.actor(id);
+                    value = prompt("How much EXP to add?", 1);
+                    if (value != null && value !== "" && !isNaN(value) && parseInt(value, 10) > 0) {
+                        actor.changeExp(actor.currentExp() + parseInt(value, 10), false);
+                    }
+                } else if (type == "ADDLEVELS") {
+                    actor = opener.$gameActors.actor(id);
+                    value = prompt("How many levels to add?", 1);
+                    if (value != null && value !== "" && !isNaN(value) && parseInt(value, 10) > 0) {
+                        actor.changeLevel(actor.level + parseInt(value, 10), false);
                     }
                 }
                 refreshActor();
