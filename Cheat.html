@@ -192,6 +192,51 @@
                 });
                 return found;
             }
+            function mapTilePasses(mapData, flags, x, y, directionBit) {
+                for (var z = 3; z >= 0; z--) {
+                    var tileId = mapData.data[(z * mapData.height + y) * mapData.width + x];
+                    var flag = flags[tileId] || 0;
+                    if ((flag & 0x10) !== 0) continue;
+                    if ((flag & directionBit) === 0) return true;
+                    if ((flag & directionBit) === directionBit) return false;
+                }
+                return false;
+            }
+            function findNearbyEventTile(mapData, eventData) {
+                var tileset = opener.$dataTilesets && opener.$dataTilesets[mapData.tilesetId];
+                if (!tileset || !tileset.flags || !mapData.data) return null;
+
+                var steps = [
+                    { x: 0, y: -1, direction: 8, reverse: 2 },
+                    { x: -1, y: 0, direction: 4, reverse: 6 },
+                    { x: 1, y: 0, direction: 6, reverse: 4 },
+                    { x: 0, y: 1, direction: 2, reverse: 8 }
+                ];
+                var playerMapId = opener.$gameMap._mapId;
+                var playerX = opener.$gamePlayer.x;
+                var playerY = opener.$gamePlayer.y;
+                steps.sort(function (a, b) {
+                    var distanceA = Math.abs(eventData.x + a.x - playerX) + Math.abs(eventData.y + a.y - playerY);
+                    var distanceB = Math.abs(eventData.x + b.x - playerX) + Math.abs(eventData.y + b.y - playerY);
+                    return playerMapId === mapData.mapId ? distanceA - distanceB : 0;
+                });
+
+                for (var i = 0; i < steps.length; i++) {
+                    var step = steps[i];
+                    var x = eventData.x + step.x;
+                    var y = eventData.y + step.y;
+                    if (x < 0 || y < 0 || x >= mapData.width || y >= mapData.height) continue;
+                    var occupied = (mapData.events || []).some(function (otherEvent) {
+                        return otherEvent && otherEvent.id && otherEvent.id !== eventData.id && otherEvent.x === x && otherEvent.y === y;
+                    });
+                    if (occupied) continue;
+                    if (mapTilePasses(mapData, tileset.flags, eventData.x, eventData.y, step.direction) &&
+                        mapTilePasses(mapData, tileset.flags, x, y, step.reverse)) {
+                        return { x: x, y: y, direction: step.reverse };
+                    }
+                }
+                return null;
+            }
             function searchLogTargetInEvents(targetType, targetId, targetName) {
                 var mapInfos = opener.$dataMapInfos || [];
                 var maps = [];
@@ -214,14 +259,18 @@
                     var mapFile = 'data/Map' + ('000' + mapInfo.id).slice(-3) + '.json';
                     $('#eventSearchResults').empty().append($('<p></p>').text('Searching map ' + (index + 1) + ' of ' + maps.length + ': ' + mapInfo.name));
                     $.ajax({ url: mapFile, dataType: 'json' }).done(function (mapData) {
+                        mapData.mapId = mapInfo.id;
                         $.each(mapData.events || [], function (eventIndex, eventData) {
                             if (eventData && eventData.id && eventUsesLogTarget(eventData, targetType, Number(targetId))) {
+                                var nearbyTile = findNearbyEventTile(mapData, eventData);
                                 matches.push({
                                     mapName: mapInfo.name,
+                                    mapId: mapInfo.id,
                                     eventName: eventData.name,
                                     x: eventData.x,
                                     y: eventData.y,
-                                    eventId: eventData.id
+                                    eventId: eventData.id,
+                                    nearbyTile: nearbyTile
                                 });
                             }
                         });
@@ -238,9 +287,23 @@
                 var results = $('#eventSearchResults').empty();
                 $('<p></p>').text(matches.length + ' matching event(s) found.').appendTo(results);
                 $.each(matches, function (index, match) {
-                    $('<div class="eventSearchResult"></div>')
+                    var result = $('<div class="eventSearchResult"></div>');
+                    $('<span></span>')
                         .text(match.mapName + ' — ' + match.eventName + ' (Event ' + match.eventId + ') at (' + match.x + ', ' + match.y + ')')
-                        .appendTo(results);
+                        .appendTo(result);
+                    if (match.nearbyTile) {
+                        $('<button type="button" class="eventSearchTeleport">Teleport nearby</button>')
+                            .attr('data-map-id', match.mapId)
+                            .attr('data-x', match.nearbyTile.x)
+                            .attr('data-y', match.nearbyTile.y)
+                            .attr('data-direction', match.nearbyTile.direction)
+                            .appendTo(result);
+                    } else {
+                        $('<span class="eventSearchNoTeleport"></span>')
+                            .text('No walkable adjacent tile')
+                            .appendTo(result);
+                    }
+                    results.append(result);
                 });
                 if (matches.length === 0 && failures.length === 0) {
                     $('<p></p>').text('No events use this switch or variable.').appendTo(results);
@@ -255,6 +318,16 @@
                 searchLogTargetInEvents($(this).attr('data-type'), $(this).attr('data-id'), $(this).siblings('.logEntryOpen').attr('data-name'));
             });
             $(document).on('click', '#closeEventSearch', function () {
+                $('#eventSearch').hide();
+            });
+            $(document).on('click', '.eventSearchTeleport', function () {
+                opener.$gamePlayer.reserveTransfer(
+                    parseInt($(this).attr('data-map-id'), 10),
+                    parseInt($(this).attr('data-x'), 10),
+                    parseInt($(this).attr('data-y'), 10),
+                    parseInt($(this).attr('data-direction'), 10),
+                    0
+                );
                 $('#eventSearch').hide();
             });
             $(document).on('click', '#eventSearch', function (event) {
@@ -2523,6 +2596,23 @@ function populateItems(file, target, isSwitch) {
     .eventSearchResult {
         padding: 6px 0;
         border-bottom: 1px solid #bcdbec;
+    }
+
+    .eventSearchTeleport {
+        display: block;
+        float: none;
+        margin-top: 5px;
+        padding: 4px 8px;
+        border: 1px solid #236F98;
+        background: #387EA3;
+        color: #0A344A;
+        cursor: pointer;
+    }
+
+    .eventSearchNoTeleport {
+        display: block;
+        margin-top: 5px;
+        color: #933f3f;
     }
 
     .eventSearchError {
