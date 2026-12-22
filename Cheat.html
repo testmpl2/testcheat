@@ -118,12 +118,42 @@
             function log(Name, Type, PrevValue, NewValue, ID) {
                 var CT = new Date();
                 if (PrevValue != NewValue) {
-                    $('.logText').append('[ ' + Type + ' | ' + ('0' + CT.getHours()).slice(-2) + ":" + ('0' + CT.getMinutes()).slice(-2) + ":" + ('0' + CT.getSeconds()).slice(-2) + ' ]').append('\n');
-                    $('.logText').append(ID + '. ' + Name + ' : ( ' + PrevValue + ' ) -> ( ' + NewValue + ' )').append('\n\n');
+                    var entry = $('<button type="button" class="logEntry"></button>')
+                        .attr('data-type', Type)
+                        .attr('data-id', ID);
+                    $('<span class="logTimestamp"></span>')
+                        .text('[ ' + Type + ' | ' + ('0' + CT.getHours()).slice(-2) + ":" + ('0' + CT.getMinutes()).slice(-2) + ":" + ('0' + CT.getSeconds()).slice(-2) + ' ]')
+                        .appendTo(entry);
+                    $('<span class="logChange"></span>')
+                        .text(ID + '. ' + Name + ' : ( ' + PrevValue + ' ) -> ( ' + NewValue + ' )')
+                        .appendTo(entry);
+                    $('.logText').append(entry);
 
                     $('.logText').scrollTop($('.logText')[0].scrollHeight - $('.logText').height());
                 }
             }
+            $(document).on('click', '.logEntry', function () {
+                var tabByType = {
+                    Variable: 'variableLoader',
+                    Switch: 'switchLoader',
+                    Weapon: 'weaponLoader',
+                    Armor: 'armorLoader',
+                    Item: 'itemLoader'
+                };
+                var tab = tabByType[$(this).attr('data-type')];
+                var id = $(this).attr('data-id');
+                if (!tab || !id) return;
+
+                $('span.headerCol[data-toggle="' + tab + '"]').trigger('click');
+                $('.item.logTarget').removeClass('logTarget');
+                var row = $('#' + tab + ' .item').filter(function () {
+                    return String($(this).attr('data-id')) === String(id);
+                }).first();
+                if (row.length) {
+                    row.addClass('logTarget');
+                    row[0].scrollIntoView({ block: 'center' });
+                }
+            });
             function getParam(Actor, ID) {
                 /*
                     0-MaxHP = Maximum HP
@@ -2308,10 +2338,36 @@ function populateItems(file, target, isSwitch) {
         margin: 0;
         width: 100%;
         height: calc(100% - 80px);
-        resize: none;
-        overflow: scroll;
-        white-space: nowrap;
-        outline: none;
+        overflow-y: auto;
+        white-space: normal;
+    }
+
+    .logEntry {
+        display: block;
+        box-sizing: border-box;
+        float: none;
+        width: 100%;
+        padding: 5px;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+    }
+
+    .logEntry:hover {
+        background: rgba(56, 126, 163, .2);
+    }
+
+    .logTimestamp, .logChange {
+        display: block;
+        float: none;
+    }
+
+    .item.logTarget {
+        outline: 2px solid #e2a3a3;
+        outline-offset: -2px;
     }
 
     .contextMenu, .contextMenuHelp {
@@ -2570,7 +2626,7 @@ function populateItems(file, target, isSwitch) {
                 <fieldset>
                     <span class="title">Log</span>
                     <span class="description">Shows a detailed log of changes to variables, switches and items.</span>
-                    <textarea class="logText"></textarea>
+                    <div class="logText" role="log" aria-live="polite"></div>
                 </fieldset>
             </label>
         </div>
