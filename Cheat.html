@@ -208,6 +208,18 @@
                     addActors();
                 }
             }
+            function openSkillPicker(actorId) {
+                var skillList = $('#skillPickerList').empty();
+                $.each(opener.$dataSkills || [], function (index, skill) {
+                    if (!skill || !skill.id || typeof skill.name !== 'string' || !$.trim(skill.name)) return;
+                    $('<button type="button" class="skillChoice"></button>')
+                        .attr('data-id', skill.id)
+                        .text(skill.id + ': ' + skill.name)
+                        .appendTo(skillList);
+                });
+                $('#skillPicker').attr('data-actor-id', actorId).show();
+                $('#skillSearch').val('').trigger('input').focus();
+            }
             $(document).on('change, click, keypress', '.MaxHP, .MaxMP, .ATK, .DEF, .MAT, .MDEF, .AGI, .LUK', function () {
                 var Actor = $(this).attr('data-id');
                 switch ($(this).attr('class')) {
@@ -573,23 +585,30 @@
                         actor.changeLevel(actor.level + parseInt(value, 10), false);
                     }
                 } else if (type == "SKILL") {
-                    actor = opener.$gameActors.actor(id);
-                    var skillList = opener.$dataSkills.filter(function (skill) {
-                        return skill && skill.id;
-                    }).map(function (skill) {
-                        return skill.id + ": " + skill.name;
-                    }).join("\n");
-                    value = prompt("Enter the skill ID to add:\n" + skillList, "");
-                    if (value != null) {
-                        var skillId = /^\d+$/.test(value) ? parseInt(value, 10) : 0;
-                        if (!skillId || !opener.$dataSkills[skillId]) {
-                            alert("Enter a valid skill ID from the list.");
-                        } else {
-                            actor.learnSkill(skillId);
-                        }
-                    }
+                    openSkillPicker(id);
                 }
                 refreshActor();
+            });
+            $(document).on('input', '#skillSearch', function () {
+                var query = $(this).val().toLowerCase();
+                $('#skillPickerList .skillChoice').each(function () {
+                    $(this).toggle($(this).text().toLowerCase().indexOf(query) !== -1);
+                });
+            });
+            $(document).on('click', '.skillChoice', function () {
+                var actorId = $('#skillPicker').attr('data-actor-id');
+                opener.$gameActors.actor(actorId).learnSkill(parseInt($(this).attr('data-id'), 10));
+                $('#skillPicker').hide();
+                refreshActor();
+            });
+            $(document).on('click', '#closeSkillPicker', function () {
+                $('#skillPicker').hide();
+            });
+            $(document).on('click', '#skillPicker', function (event) {
+                if (event.target === this) $(this).hide();
+            });
+            $(document).on('keydown', function (event) {
+                if (event.key === 'Escape') $('#skillPicker').hide();
             });
 
             $(document).on('click', '.addToItem', function (i, value) {
@@ -2309,6 +2328,56 @@ function populateItems(file, target, isSwitch) {
         border-radius: 2px;
     }
 
+    #skillPicker {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 10000000;
+        padding: 24px;
+        background: rgba(0, 0, 0, .65);
+    }
+
+    #skillPicker .skillPickerPanel {
+        width: min(520px, 100%);
+        max-height: 80vh;
+        margin: 5vh auto 0;
+        padding: 16px;
+        overflow: auto;
+        background: #f1f1f1;
+        border: 1px solid #9c9c9c;
+        border-radius: 4px;
+        color: #0A344A;
+    }
+
+    #skillSearch {
+        box-sizing: border-box;
+        width: 100%;
+        margin: 10px 0;
+        padding: 8px;
+    }
+
+    #skillPickerList {
+        max-height: 55vh;
+        overflow-y: auto;
+    }
+
+    #skillPickerList .skillChoice, #closeSkillPicker {
+        display: block;
+        box-sizing: border-box;
+        width: 100%;
+        margin: 2px 0;
+        padding: 8px;
+        border: 1px solid #236F98;
+        background: #fff;
+        color: #0A344A;
+        text-align: left;
+        cursor: pointer;
+    }
+
+    #skillPickerList .skillChoice:hover, #closeSkillPicker:hover {
+        background: #daeef9;
+    }
+
     .contextMenuHelp {
         height: 30px;
     }
@@ -2584,4 +2653,12 @@ function populateItems(file, target, isSwitch) {
     <ul>
         <li data-type="help"><i class="fas fa-info-circle"></i>&nbsp;Help</li>
     </ul>
+</div>
+<div id="skillPicker" role="dialog" aria-modal="true" aria-labelledby="skillPickerTitle">
+    <div class="skillPickerPanel">
+        <strong id="skillPickerTitle">Choose a skill to add</strong>
+        <input type="search" id="skillSearch" placeholder="Search skills by ID or name">
+        <div id="skillPickerList"></div>
+        <button type="button" id="closeSkillPicker">Cancel</button>
+    </div>
 </div>
