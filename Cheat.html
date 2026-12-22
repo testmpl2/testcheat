@@ -118,21 +118,31 @@
             function log(Name, Type, PrevValue, NewValue, ID) {
                 var CT = new Date();
                 if (PrevValue != NewValue) {
-                    var entry = $('<button type="button" class="logEntry"></button>')
+                    var entry = $('<div class="logEntry"></div>');
+                    var openButton = $('<button type="button" class="logEntryOpen"></button>')
                         .attr('data-type', Type)
-                        .attr('data-id', ID);
+                        .attr('data-id', ID)
+                        .attr('data-name', Name);
                     $('<span class="logTimestamp"></span>')
                         .text('[ ' + Type + ' | ' + ('0' + CT.getHours()).slice(-2) + ":" + ('0' + CT.getMinutes()).slice(-2) + ":" + ('0' + CT.getSeconds()).slice(-2) + ' ]')
-                        .appendTo(entry);
+                        .appendTo(openButton);
                     $('<span class="logChange"></span>')
                         .text(ID + '. ' + Name + ' : ( ' + PrevValue + ' ) -> ( ' + NewValue + ' )')
-                        .appendTo(entry);
+                        .appendTo(openButton);
+                    entry.append(openButton);
+                    if (Type === 'Variable' || Type === 'Switch') {
+                        $('<button type="button" class="logEventSearch"></button>')
+                            .attr('data-type', Type)
+                            .attr('data-id', ID)
+                            .text('Find in map events')
+                            .appendTo(entry);
+                    }
                     $('.logText').append(entry);
 
                     $('.logText').scrollTop($('.logText')[0].scrollHeight - $('.logText').height());
                 }
             }
-            $(document).on('click', '.logEntry', function () {
+            $(document).on('click', '.logEntryOpen', function () {
                 var tabByType = {
                     Variable: 'variableLoader',
                     Switch: 'switchLoader',
@@ -153,6 +163,105 @@
                     row.addClass('logTarget');
                     row[0].scrollIntoView({ block: 'center' });
                 }
+            });
+            function eventUsesLogTarget(eventData, targetType, targetId) {
+                var found = false;
+                $.each(eventData.pages || [], function (pageIndex, page) {
+                    $.each(page.list || [], function (commandIndex, command) {
+                        var params = command.parameters || [];
+                        if (targetType === 'Switch') {
+                            if (command.code === 111 && params[0] === 0 && Number(params[1]) === targetId) {
+                                found = true;
+                            } else if (command.code === 121 && targetId >= Number(params[0]) && targetId <= Number(params[1])) {
+                                found = true;
+                            }
+                        } else if (targetType === 'Variable') {
+                            if (command.code === 111 && params[0] === 1 && Number(params[1]) === targetId) {
+                                found = true;
+                            } else if (command.code === 122 &&
+                                ((targetId >= Number(params[0]) && targetId <= Number(params[1])) ||
+                                (params[3] === 1 && Number(params[4]) === targetId))) {
+                                found = true;
+                            } else if (command.code === 285 && Number(params[0]) === targetId) {
+                                found = true;
+                            }
+                        }
+                        if (found) return false;
+                    });
+                    if (found) return false;
+                });
+                return found;
+            }
+            function searchLogTargetInEvents(targetType, targetId, targetName) {
+                var mapInfos = opener.$dataMapInfos || [];
+                var maps = [];
+                var matches = [];
+                var failures = [];
+                $.each(mapInfos, function (index, info) {
+                    if (info && info.id) maps.push(info);
+                });
+
+                $('#eventSearchTitle').text('Searching for ' + targetType.toLowerCase() + ' ' + targetId + ': ' + targetName);
+                $('#eventSearchResults').empty().append($('<p></p>').text('Searching ' + maps.length + ' maps...'));
+                $('#eventSearch').show();
+
+                function loadNextMap(index) {
+                    if (index >= maps.length) {
+                        renderEventSearchResults(matches, failures);
+                        return;
+                    }
+                    var mapInfo = maps[index];
+                    var mapFile = 'data/Map' + ('000' + mapInfo.id).slice(-3) + '.json';
+                    $('#eventSearchResults').empty().append($('<p></p>').text('Searching map ' + (index + 1) + ' of ' + maps.length + ': ' + mapInfo.name));
+                    $.ajax({ url: mapFile, dataType: 'json' }).done(function (mapData) {
+                        $.each(mapData.events || [], function (eventIndex, eventData) {
+                            if (eventData && eventData.id && eventUsesLogTarget(eventData, targetType, Number(targetId))) {
+                                matches.push({
+                                    mapName: mapInfo.name,
+                                    eventName: eventData.name,
+                                    x: eventData.x,
+                                    y: eventData.y,
+                                    eventId: eventData.id
+                                });
+                            }
+                        });
+                    }).fail(function (xhr, status, error) {
+                        failures.push(mapInfo.name + ' (Map' + ('000' + mapInfo.id).slice(-3) + ')');
+                        console.error('Failed to search events in ' + mapFile + ':', status, error);
+                    }).always(function () {
+                        loadNextMap(index + 1);
+                    });
+                }
+                loadNextMap(0);
+            }
+            function renderEventSearchResults(matches, failures) {
+                var results = $('#eventSearchResults').empty();
+                $('<p></p>').text(matches.length + ' matching event(s) found.').appendTo(results);
+                $.each(matches, function (index, match) {
+                    $('<div class="eventSearchResult"></div>')
+                        .text(match.mapName + ' — ' + match.eventName + ' (Event ' + match.eventId + ') at (' + match.x + ', ' + match.y + ')')
+                        .appendTo(results);
+                });
+                if (matches.length === 0 && failures.length === 0) {
+                    $('<p></p>').text('No events use this switch or variable.').appendTo(results);
+                }
+                if (failures.length) {
+                    $('<p class="eventSearchError"></p>')
+                        .text('Could not search ' + failures.length + ' map(s): ' + failures.join(', '))
+                        .appendTo(results);
+                }
+            }
+            $(document).on('click', '.logEventSearch', function () {
+                searchLogTargetInEvents($(this).attr('data-type'), $(this).attr('data-id'), $(this).siblings('.logEntryOpen').attr('data-name'));
+            });
+            $(document).on('click', '#closeEventSearch', function () {
+                $('#eventSearch').hide();
+            });
+            $(document).on('click', '#eventSearch', function (event) {
+                if (event.target === this) $(this).hide();
+            });
+            $(document).on('keydown', function (event) {
+                if (event.key === 'Escape') $('#eventSearch').hide();
             });
             function getParam(Actor, ID) {
                 /*
@@ -2343,26 +2452,86 @@ function populateItems(file, target, isSwitch) {
     }
 
     .logEntry {
-        display: block;
+        display: flex;
+        align-items: flex-start;
+        gap: 6px;
         box-sizing: border-box;
         float: none;
         width: 100%;
         padding: 5px;
+    }
+
+    .logEntryOpen, .logEventSearch {
+        float: none;
         border: 0;
         background: transparent;
         color: inherit;
         font: inherit;
-        text-align: left;
         cursor: pointer;
     }
 
-    .logEntry:hover {
+    .logEntryOpen {
+        flex: 1;
+        padding: 0;
+        text-align: left;
+    }
+
+    .logEventSearch {
+        flex: none;
+        padding: 2px 5px;
+        border: 1px solid #387EA3;
+        color: #55A2CB;
+        font-size: 12px;
+    }
+
+    .logEntryOpen:hover, .logEventSearch:hover {
         background: rgba(56, 126, 163, .2);
     }
 
     .logTimestamp, .logChange {
         display: block;
         float: none;
+    }
+
+    #eventSearch {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 10000000;
+        padding: 24px;
+        background: rgba(0, 0, 0, .65);
+    }
+
+    #eventSearch .eventSearchPanel {
+        box-sizing: border-box;
+        width: min(650px, 100%);
+        max-height: 80vh;
+        margin: 5vh auto 0;
+        padding: 16px;
+        overflow: auto;
+        background: #f1f1f1;
+        border: 1px solid #9c9c9c;
+        border-radius: 4px;
+        color: #0A344A;
+    }
+
+    #eventSearchResults {
+        max-height: 60vh;
+        overflow-y: auto;
+    }
+
+    .eventSearchResult {
+        padding: 6px 0;
+        border-bottom: 1px solid #bcdbec;
+    }
+
+    .eventSearchError {
+        color: #933f3f;
+    }
+
+    #closeEventSearch {
+        margin-top: 10px;
+        padding: 6px 14px;
     }
 
     .item.logTarget {
@@ -2716,5 +2885,12 @@ function populateItems(file, target, isSwitch) {
         <input type="search" id="skillSearch" placeholder="Search skills by ID or name">
         <div id="skillPickerList"></div>
         <button type="button" id="closeSkillPicker">Cancel</button>
+    </div>
+</div>
+<div id="eventSearch" role="dialog" aria-modal="true" aria-labelledby="eventSearchTitle">
+    <div class="eventSearchPanel">
+        <strong id="eventSearchTitle">Event search</strong>
+        <div id="eventSearchResults"></div>
+        <button type="button" id="closeEventSearch">Close</button>
     </div>
 </div>
