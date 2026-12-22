@@ -130,7 +130,7 @@
                         .text(ID + '. ' + Name + ' : ( ' + PrevValue + ' ) -> ( ' + NewValue + ' )')
                         .appendTo(openButton);
                     entry.append(openButton);
-                    if (Type === 'Variable' || Type === 'Switch') {
+                    if (Type === 'Variable' || Type === 'Switch' || Type === 'Item' || Type === 'Weapon' || Type === 'Armor') {
                         $('<button type="button" class="logEventSearch"></button>')
                             .attr('data-type', Type)
                             .attr('data-id', ID)
@@ -183,6 +183,14 @@
                                 (params[3] === 1 && Number(params[4]) === targetId))) {
                                 found = true;
                             } else if (command.code === 285 && Number(params[0]) === targetId) {
+                                found = true;
+                            }
+                        } else {
+                            var itemCommandCode = { Item: 126, Weapon: 127, Armor: 128 }[targetType];
+                            var shopType = { Item: 0, Weapon: 1, Armor: 2 }[targetType];
+                            if ((targetType === 'Item' && command.code === 111 && params[0] === 4 && Number(params[1]) === targetId) ||
+                                (command.code === itemCommandCode && Number(params[0]) === targetId) ||
+                                ((command.code === 302 || command.code === 605) && params[0] === shopType && Number(params[1]) === targetId)) {
                                 found = true;
                             }
                         }
