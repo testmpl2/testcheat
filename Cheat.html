@@ -1357,8 +1357,49 @@ function populateItems(file, target, isSwitch) {
                     case 'GiveInstantKillSkill':
                         teachInstantKillSkillToAllActors();
                         break;
+                    case 'CaptureScreenshot':
+                        captureGameScreenshot();
+                        break;
                 }
             });
+            function captureGameScreenshot() {
+                try {
+                    var screenshot = opener.SceneManager.snap();
+                    if (!screenshot || !screenshot._canvas) {
+                        throw new Error('The game did not provide a screenshot canvas.');
+                    }
+                    var imageData = screenshot._canvas.toDataURL('image/png');
+                    var imageBase64 = imageData.replace(/^data:image\/png;base64,/, '');
+                    if (imageBase64 === imageData) {
+                        throw new Error('The game screenshot could not be encoded as PNG.');
+                    }
+
+                    var fs = require('fs');
+                    var path = require('path');
+                    var screenshotDirectory = path.join(process.cwd(), 'Screenshots');
+                    if (!fs.existsSync(screenshotDirectory)) {
+                        fs.mkdirSync(screenshotDirectory);
+                    }
+                    var now = new Date();
+                    var timestamp = [
+                        now.getFullYear(),
+                        ('0' + (now.getMonth() + 1)).slice(-2),
+                        ('0' + now.getDate()).slice(-2),
+                        '_',
+                        ('0' + now.getHours()).slice(-2),
+                        ('0' + now.getMinutes()).slice(-2),
+                        ('0' + now.getSeconds()).slice(-2),
+                        '_',
+                        ('00' + now.getMilliseconds()).slice(-3)
+                    ].join('');
+                    var screenshotPath = path.join(screenshotDirectory, 'Screenshot_' + timestamp + '.png');
+                    fs.writeFileSync(screenshotPath, Buffer.from(imageBase64, 'base64'));
+                    alert('Screenshot saved to:\n' + screenshotPath);
+                } catch (error) {
+                    console.error('Failed to capture game screenshot:', error);
+                    alert('Could not save screenshot: ' + error.message);
+                }
+            }
             function getHpTeam(type) {
                 return type === 'enemy' ? opener.$gameTroop.members() : opener.$gameParty.members();
             }
@@ -3039,6 +3080,10 @@ function populateItems(file, target, isSwitch) {
             <div class="experimentItem">
                 <span class="itemName">Allow to skip text</span>
                 <a href="javascript:void(0);" draggable="false" class="GameTextManager" data-type="SkipWindowText">Disable</a>
+            </div>
+            <div class="experimentItem">
+                <span class="itemName">Capture game screenshot</span>
+                <a href="javascript:void(0);" draggable="false" class="BattleManager" data-type="CaptureScreenshot">Save PNG</a>
             </div>
             <hr>
             <div class="experimentItem">
