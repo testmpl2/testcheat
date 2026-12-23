@@ -1277,9 +1277,8 @@ function populateItems(file, target, isSwitch) {
                         break;
                 }
             });
-            function getHpTarget(type, index) {
-                var battlers = type === 'enemy' ? opener.$gameTroop.members() : opener.$gameParty.members();
-                return battlers[index];
+            function getHpTeam(type) {
+                return type === 'enemy' ? opener.$gameTroop.members() : opener.$gameParty.members();
             }
             function refreshBattlerHpControls() {
                 var container = $('#battlerHpControls').empty();
@@ -1288,41 +1287,38 @@ function populateItems(file, target, isSwitch) {
                     { type: 'party', title: 'Party members', battlers: opener.$gameParty.members() }
                 ];
                 $.each(groups, function (groupIndex, group) {
-                    $('<h3></h3>').text(group.title).appendTo(container);
+                    var team = $('<div class="hpTeam"></div>').attr('data-target-type', group.type);
+                    $('<h3></h3>').text(group.title + ' (' + group.battlers.length + ')').appendTo(team);
                     if (!group.battlers.length) {
-                        $('<p></p>').text(group.type === 'enemy' ? 'No current enemies.' : 'No party members.').appendTo(container);
+                        $('<p></p>').text(group.type === 'enemy' ? 'No current enemies.' : 'No party members.').appendTo(team);
+                        container.append(team);
                         return;
                     }
-                    $.each(group.battlers, function (index, battler) {
-                        var row = $('<div class="hpTarget"></div>').attr('data-target-type', group.type).attr('data-target-index', index);
-                        $('<strong class="hpTargetName"></strong>')
-                            .text(battler.name() + ' — ' + battler.hp + ' / ' + battler.mhp + ' HP')
-                            .appendTo(row);
-                        var presets = $('<div class="hpPresets"></div>').appendTo(row);
+                    $('<p></p>').text('Apply the same HP target to every member of this team:').appendTo(team);
+                    var presets = $('<div class="hpPresets"></div>').appendTo(team);
+                    $('<button type="button" class="hpPreset"></button>')
+                        .attr('data-mode', 'value')
+                        .attr('data-value', '1')
+                        .text('1 HP')
+                        .appendTo(presets);
+                    $.each([10, 25, 50, 75, 100], function (presetIndex, percent) {
                         $('<button type="button" class="hpPreset"></button>')
-                            .attr('data-mode', 'value')
-                            .attr('data-value', '1')
-                            .text('1 HP')
+                            .attr('data-mode', 'percent')
+                            .attr('data-value', percent)
+                            .text(percent + '% HP')
                             .appendTo(presets);
-                        $.each([10, 25, 50, 75, 100], function (presetIndex, percent) {
-                            $('<button type="button" class="hpPreset"></button>')
-                                .attr('data-mode', 'percent')
-                                .attr('data-value', percent)
-                                .text(percent + '% HP')
-                                .appendTo(presets);
-                        });
-                        var custom = $('<div class="hpCustom"></div>').appendTo(row);
-                        $('<input type="number" min="0" step="1" class="hpValueInput" placeholder="HP value">').appendTo(custom);
-                        $('<button type="button" class="hpSetValue">Set HP</button>').appendTo(custom);
-                        $('<input type="number" min="0" max="100" step="any" class="hpPercentInput" placeholder="% of max HP">').appendTo(custom);
-                        $('<button type="button" class="hpSetPercent">Set %</button>').appendTo(custom);
-                        container.append(row);
                     });
+                    var custom = $('<div class="hpCustom"></div>').appendTo(team);
+                    $('<input type="number" min="0" step="1" class="hpValueInput" placeholder="HP value">').appendTo(custom);
+                    $('<button type="button" class="hpSetValue">Set HP for team</button>').appendTo(custom);
+                    $('<input type="number" min="0" max="100" step="any" class="hpPercentInput" placeholder="% of max HP">').appendTo(custom);
+                    $('<button type="button" class="hpSetPercent">Set % for team</button>').appendTo(custom);
+                    container.append(team);
                 });
             }
-            function setBattlerHp(type, index, mode, value) {
-                var battler = getHpTarget(type, index);
-                if (!battler) {
+            function setBattlerTeamHp(type, mode, value) {
+                var battlers = getHpTeam(type);
+                if (!battlers.length) {
                     refreshBattlerHpControls();
                     return;
                 }
@@ -1331,24 +1327,26 @@ function populateItems(file, target, isSwitch) {
                     alert(mode === 'percent' ? 'Enter a percentage from 0 to 100.' : 'Enter a non-negative HP value.');
                     return;
                 }
-                var targetHp = mode === 'percent' ? Math.round(battler.mhp * amount / 100) : Math.floor(amount);
-                targetHp = Math.max(0, Math.min(battler.mhp, targetHp));
-                battler.gainHp(targetHp - battler.hp);
+                $.each(battlers, function (index, battler) {
+                    var targetHp = mode === 'percent' ? Math.round(battler.mhp * amount / 100) : Math.floor(amount);
+                    targetHp = Math.max(0, Math.min(battler.mhp, targetHp));
+                    battler.gainHp(targetHp - battler.hp);
+                });
                 refreshBattlerHpControls();
             }
             $(document).on('click', '.hpPreset', function () {
-                var row = $(this).closest('.hpTarget');
-                setBattlerHp(row.attr('data-target-type'), Number(row.attr('data-target-index')), $(this).attr('data-mode'), $(this).attr('data-value'));
+                var team = $(this).closest('.hpTeam');
+                setBattlerTeamHp(team.attr('data-target-type'), $(this).attr('data-mode'), $(this).attr('data-value'));
             });
             $(document).on('click', '.hpSetValue, .hpSetPercent', function () {
-                var row = $(this).closest('.hpTarget');
+                var team = $(this).closest('.hpTeam');
                 var isPercent = $(this).hasClass('hpSetPercent');
-                var input = row.find(isPercent ? '.hpPercentInput' : '.hpValueInput');
+                var input = team.find(isPercent ? '.hpPercentInput' : '.hpValueInput');
                 if (input.val() === '') {
                     alert(isPercent ? 'Enter a percentage from 0 to 100.' : 'Enter an HP value.');
                     return;
                 }
-                setBattlerHp(row.attr('data-target-type'), Number(row.attr('data-target-index')), isPercent ? 'percent' : 'value', input.val());
+                setBattlerTeamHp(team.attr('data-target-type'), isPercent ? 'percent' : 'value', input.val());
             });
             function CheckAutoWin() {
                 if (opener.$gameParty.isAutoWinBattle()) {
@@ -1837,7 +1835,7 @@ function populateItems(file, target, isSwitch) {
         font-size: 15px;
     }
 
-    .hpTarget {
+    .hpTeam {
         clear: both;
         margin: 5px 0;
         padding: 6px;
@@ -1845,9 +1843,8 @@ function populateItems(file, target, isSwitch) {
         background: rgba(56, 126, 163, .12);
     }
 
-    .hpTargetName {
-        display: block;
-        margin-bottom: 5px;
+    .hpTeam p {
+        margin: 4px 0;
     }
 
     .hpPresets, .hpCustom {
@@ -1857,7 +1854,7 @@ function populateItems(file, target, isSwitch) {
         margin-top: 4px;
     }
 
-    .hpTarget button {
+    .hpTeam button {
         float: none;
         min-height: 26px;
         padding: 3px 6px;
