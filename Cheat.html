@@ -55,6 +55,9 @@
                 $('.headerCol').removeClass('active');
                 ReloadItemData();
                 var toggleObject = $(this).attr('data-toggle');
+                if (toggleObject === 'experimentalLoader') {
+                    refreshBattlerHpControls();
+                }
                 if (toggleObject == 'actorLoader') {
                     //addActors();
                 }
@@ -1274,6 +1277,79 @@ function populateItems(file, target, isSwitch) {
                         break;
                 }
             });
+            function getHpTarget(type, index) {
+                var battlers = type === 'enemy' ? opener.$gameTroop.members() : opener.$gameParty.members();
+                return battlers[index];
+            }
+            function refreshBattlerHpControls() {
+                var container = $('#battlerHpControls').empty();
+                var groups = [
+                    { type: 'enemy', title: 'Current enemies', battlers: opener.$gameTroop.members() },
+                    { type: 'party', title: 'Party members', battlers: opener.$gameParty.members() }
+                ];
+                $.each(groups, function (groupIndex, group) {
+                    $('<h3></h3>').text(group.title).appendTo(container);
+                    if (!group.battlers.length) {
+                        $('<p></p>').text(group.type === 'enemy' ? 'No current enemies.' : 'No party members.').appendTo(container);
+                        return;
+                    }
+                    $.each(group.battlers, function (index, battler) {
+                        var row = $('<div class="hpTarget"></div>').attr('data-target-type', group.type).attr('data-target-index', index);
+                        $('<strong class="hpTargetName"></strong>')
+                            .text(battler.name() + ' — ' + battler.hp + ' / ' + battler.mhp + ' HP')
+                            .appendTo(row);
+                        var presets = $('<div class="hpPresets"></div>').appendTo(row);
+                        $('<button type="button" class="hpPreset"></button>')
+                            .attr('data-mode', 'value')
+                            .attr('data-value', '1')
+                            .text('1 HP')
+                            .appendTo(presets);
+                        $.each([10, 25, 50, 75, 100], function (presetIndex, percent) {
+                            $('<button type="button" class="hpPreset"></button>')
+                                .attr('data-mode', 'percent')
+                                .attr('data-value', percent)
+                                .text(percent + '% HP')
+                                .appendTo(presets);
+                        });
+                        var custom = $('<div class="hpCustom"></div>').appendTo(row);
+                        $('<input type="number" min="0" step="1" class="hpValueInput" placeholder="HP value">').appendTo(custom);
+                        $('<button type="button" class="hpSetValue">Set HP</button>').appendTo(custom);
+                        $('<input type="number" min="0" max="100" step="any" class="hpPercentInput" placeholder="% of max HP">').appendTo(custom);
+                        $('<button type="button" class="hpSetPercent">Set %</button>').appendTo(custom);
+                        container.append(row);
+                    });
+                });
+            }
+            function setBattlerHp(type, index, mode, value) {
+                var battler = getHpTarget(type, index);
+                if (!battler) {
+                    refreshBattlerHpControls();
+                    return;
+                }
+                var amount = Number(value);
+                if (!isFinite(amount) || amount < 0 || (mode === 'percent' && amount > 100)) {
+                    alert(mode === 'percent' ? 'Enter a percentage from 0 to 100.' : 'Enter a non-negative HP value.');
+                    return;
+                }
+                var targetHp = mode === 'percent' ? Math.round(battler.mhp * amount / 100) : Math.floor(amount);
+                targetHp = Math.max(0, Math.min(battler.mhp, targetHp));
+                battler.gainHp(targetHp - battler.hp);
+                refreshBattlerHpControls();
+            }
+            $(document).on('click', '.hpPreset', function () {
+                var row = $(this).closest('.hpTarget');
+                setBattlerHp(row.attr('data-target-type'), Number(row.attr('data-target-index')), $(this).attr('data-mode'), $(this).attr('data-value'));
+            });
+            $(document).on('click', '.hpSetValue, .hpSetPercent', function () {
+                var row = $(this).closest('.hpTarget');
+                var isPercent = $(this).hasClass('hpSetPercent');
+                var input = row.find(isPercent ? '.hpPercentInput' : '.hpValueInput');
+                if (input.val() === '') {
+                    alert(isPercent ? 'Enter a percentage from 0 to 100.' : 'Enter an HP value.');
+                    return;
+                }
+                setBattlerHp(row.attr('data-target-type'), Number(row.attr('data-target-index')), isPercent ? 'percent' : 'value', input.val());
+            });
             function CheckAutoWin() {
                 if (opener.$gameParty.isAutoWinBattle()) {
                     $('.BattleManager[data-type=AutoWin]').html("Disable");
@@ -1749,6 +1825,52 @@ function populateItems(file, target, isSwitch) {
 
     .experimentItem, .locationItem {
         clear: both;
+    }
+
+    #battlerHpControls {
+        clear: both;
+        padding-top: 8px;
+    }
+
+    #battlerHpControls h3 {
+        margin: 8px 0 4px;
+        font-size: 15px;
+    }
+
+    .hpTarget {
+        clear: both;
+        margin: 5px 0;
+        padding: 6px;
+        border: 1px solid #236F98;
+        background: rgba(56, 126, 163, .12);
+    }
+
+    .hpTargetName {
+        display: block;
+        margin-bottom: 5px;
+    }
+
+    .hpPresets, .hpCustom {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-top: 4px;
+    }
+
+    .hpTarget button {
+        float: none;
+        min-height: 26px;
+        padding: 3px 6px;
+        border: 1px solid #236F98;
+        background: #387EA3;
+        color: #0A344A;
+        cursor: pointer;
+    }
+
+    .hpCustom input {
+        box-sizing: border-box;
+        width: 120px;
+        min-height: 26px;
     }
 
     .actorItem, #goldLoader {
@@ -2856,6 +2978,8 @@ function populateItems(file, target, isSwitch) {
                 <span class="itemName">Auto win battles</span>
                 <a href="javascript:void(0);" draggable="false" class="BattleManager" data-type="AutoWin">Enable</a>
             </div>
+            <hr>
+            <div id="battlerHpControls"></div>
             <hr>
             <div class="experimentItem">
                 <span class="itemName">+1 to all weapons</span>
