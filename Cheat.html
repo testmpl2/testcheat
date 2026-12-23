@@ -106,6 +106,7 @@
                     getPosition();
                     updateMap();
                     loadLocations();
+                    restoreInstantKillSkill();
                     addActors();
                     RefreshMoveSpeed();
                     CheckNoclip();
@@ -362,6 +363,84 @@
             }
             function setParam(Actor, ID, Value) {
                 opener.$gameActors.actor(Actor).setParam(ID, parseInt(Value));
+            }
+            var instantKillSkillNote = '<cheatInstantKillAllEnemies>';
+            function ensureInstantKillSkill() {
+                var skills = opener.$dataSkills;
+                var skill = null;
+                for (var i = 1; i < skills.length; i++) {
+                    if (skills[i] && skills[i].note && skills[i].note.indexOf(instantKillSkillNote) !== -1) {
+                        skill = skills[i];
+                        break;
+                    }
+                }
+                if (!skill) {
+                    skill = {
+                        id: skills.length,
+                        animationId: 0,
+                        damage: { critical: false, elementId: 0, formula: 'b.hp * 4 + b.def * 4 + 1', type: 1, variance: 0 },
+                        description: 'Deals overwhelming damage to all enemies.',
+                        effects: [],
+                        hitType: 0,
+                        iconIndex: 0,
+                        message1: '%1 uses Instant Kill!',
+                        message2: '',
+                        mpCost: 0,
+                        name: 'Instant Kill (All Enemies)',
+                        note: instantKillSkillNote,
+                        occasion: 1,
+                        repeats: 1,
+                        requiredWtypeId1: 0,
+                        requiredWtypeId2: 0,
+                        scope: 2,
+                        speed: 0,
+                        stypeId: 1,
+                        successRate: 100,
+                        tpCost: 0,
+                        tpGain: 0,
+                        messageType: 1
+                    };
+                    skills[skill.id] = skill;
+                }
+                return skill;
+            }
+            function addInstantKillSkillType(actorId, skillTypeId) {
+                var actorData = opener.$dataActors[actorId];
+                if (!actorData) return;
+                actorData.traits = actorData.traits || [];
+                var hasSkillType = actorData.traits.some(function (trait) {
+                    return trait.code === 41 && trait.dataId === skillTypeId;
+                });
+                if (!hasSkillType) {
+                    actorData.traits.push({ code: 41, dataId: skillTypeId, value: 1 });
+                }
+            }
+            function restoreInstantKillSkill() {
+                var expectedId = opener.$dataSkills.length;
+                var alreadyLearned = (opener.$gameActors._data || []).some(function (actor) {
+                    return actor && actor._skills && actor._skills.indexOf(expectedId) !== -1;
+                });
+                if (!alreadyLearned) return;
+                var skill = ensureInstantKillSkill();
+                (opener.$gameActors._data || []).forEach(function (actor) {
+                    if (actor && actor._skills && actor._skills.indexOf(skill.id) !== -1) {
+                        addInstantKillSkillType(actor.actorId(), skill.stypeId);
+                    }
+                });
+            }
+            function teachInstantKillSkillToAllActors() {
+                var skill = ensureInstantKillSkill();
+                var taughtCount = 0;
+                $.each(opener.$dataActors || [], function (actorId, actorData) {
+                    if (!actorId || !actorData) return;
+                    var actor = opener.$gameActors.actor(actorId);
+                    addInstantKillSkillType(actorId, skill.stypeId);
+                    if (!actor.isLearnedSkill(skill.id)) {
+                        actor.learnSkill(skill.id);
+                        taughtCount++;
+                    }
+                });
+                alert('Instant Kill (All Enemies) is ready. Learned by ' + taughtCount + ' actor(s).');
             }
             var totalActors, FoundActors;
             function addActors() {
@@ -1274,6 +1353,9 @@ function populateItems(file, target, isSwitch) {
                         opener.$gameParty.members().forEach(function (chars) {
                             chars.recoverAll();
                         });
+                        break;
+                    case 'GiveInstantKillSkill':
+                        teachInstantKillSkillToAllActors();
                         break;
                 }
             });
@@ -2935,6 +3017,10 @@ function populateItems(file, target, isSwitch) {
                 <div class="experimentItem">
                     <span class="itemName"><i class="fas fa-flask-potion"></i>&nbsp;Recover all</span>
                     <a href="javascript:void(0);" draggable="false" class="BattleManager" data-type="Recover">Recover</a>
+                </div>
+                <div class="experimentItem">
+                    <span class="itemName">Instant kill all enemies skill</span>
+                    <a href="javascript:void(0);" draggable="false" class="BattleManager" data-type="GiveInstantKillSkill">Give to all actors</a>
                 </div>
             </div>
             <div class="actorItem">
