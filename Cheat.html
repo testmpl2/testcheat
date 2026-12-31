@@ -536,6 +536,16 @@
                 opener.$gameActors.actor(Actor).setParam(ID, parseInt(Value));
             }
             var instantKillSkillNote = '<cheatInstantKillAllEnemies>';
+            function bypassInstantKillSkillConditions() {
+                var battlerBase = opener.Game_BattlerBase;
+                if (!battlerBase || !battlerBase.prototype || battlerBase.prototype.__cheatInstantKillConditionsBypass) return;
+                var originalMeetsSkillConditions = battlerBase.prototype.meetsSkillConditions;
+                battlerBase.prototype.meetsSkillConditions = function (skill) {
+                    if (skill && skill.note && skill.note.indexOf(instantKillSkillNote) !== -1) return true;
+                    return originalMeetsSkillConditions.apply(this, arguments);
+                };
+                battlerBase.prototype.__cheatInstantKillConditionsBypass = true;
+            }
             function initializeInstantKillSkillCooldownData(skill) {
                 if (!skill.cooldown) skill.cooldown = {};
                 if (!skill.stypeCooldown) skill.stypeCooldown = {};
@@ -599,6 +609,7 @@
                 }
                 skill.meta = skill.meta || {};
                 initializeInstantKillSkillCooldownData(skill);
+                bypassInstantKillSkillConditions();
                 skill.bypassCooldown = true;
                 skill.mpCost = 0;
                 skill.tpCost = 0;
