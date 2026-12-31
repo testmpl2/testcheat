@@ -55,6 +55,10 @@
                 $('.headerCol').removeClass('active');
                 ReloadItemData();
                 var toggleObject = $(this).attr('data-toggle');
+                if (toggleObject === 'experimentalLoader') {
+                    refreshBattlerHpControls();
+                    CheckEncounterState();
+                }
                 if (toggleObject == 'actorLoader') {
                     //addActors();
                 }
@@ -103,11 +107,13 @@
                     getPosition();
                     updateMap();
                     loadLocations();
+                    restoreInstantKillSkill();
                     addActors();
                     RefreshMoveSpeed();
                     CheckNoclip();
                     CheckAutoWin();
                     CheckExtraOptions();
+                    CheckEncounterState();
                     ReloadItemData();
                     try {
                         //opener.SceneManager.resume();
@@ -115,15 +121,404 @@
 
                 }
             }, 500);
-            function log(Name, Type, PrevValue, NewValue) {
+            function log(Name, Type, PrevValue, NewValue, ID) {
                 var CT = new Date();
                 if (PrevValue != NewValue) {
-                    $('.logText').append('[ ' + Type + ' | ' + ('0' + CT.getHours()).slice(-2) + ":" + ('0' + CT.getMinutes()).slice(-2) + ":" + ('0' + CT.getSeconds()).slice(-2) + ' ]').append('\n');
-                    $('.logText').append(Name + ' : ( ' + PrevValue + ' ) -> ( ' + NewValue + ' )').append('\n\n');
+                    var category = Type === 'Switch' ? 'switches' : Type === 'Variable' ? 'variables' : 'items';
+                    var entry = $('<div class="logEntry"></div>');
+                    entry.attr('data-category', category);
+                    var activeCategory = $('.logFilter.active').attr('data-category') || 'all';
+                    entry.toggleClass('logEntryFiltered', activeCategory !== 'all' && activeCategory !== category);
+                    var openButton = $('<button type="button" class="logEntryOpen"></button>')
+                        .attr('data-type', Type)
+                        .attr('data-id', ID)
+                        .attr('data-name', Name);
+                    $('<span class="logTimestamp"></span>')
+                        .text('[ ' + Type + ' | ' + ('0' + CT.getHours()).slice(-2) + ":" + ('0' + CT.getMinutes()).slice(-2) + ":" + ('0' + CT.getSeconds()).slice(-2) + ' ]')
+                        .appendTo(openButton);
+                    $('<span class="logChange"></span>')
+                        .text(ID + '. ' + Name + ' : ( ' + PrevValue + ' ) -> ( ' + NewValue + ' )')
+                        .appendTo(openButton);
+                    entry.append(openButton);
+                    if (Type === 'Variable' || Type === 'Switch' || Type === 'Item' || Type === 'Weapon' || Type === 'Armor') {
+                        $('<button type="button" class="logEventSearch"></button>')
+                            .attr('data-type', Type)
+                            .attr('data-id', ID)
+                            .text('Find in map events')
+                            .appendTo(entry);
+                    }
+                    $('.logText').append(entry);
 
                     $('.logText').scrollTop($('.logText')[0].scrollHeight - $('.logText').height());
                 }
             }
+            function filterLog(category) {
+                $('.logFilter')
+                    .removeClass('active')
+                    .attr('aria-pressed', 'false')
+                    .filter('[data-category="' + category + '"]')
+                    .addClass('active')
+                    .attr('aria-pressed', 'true');
+                $('.logEntry').each(function () {
+                    $(this).toggleClass('logEntryFiltered', category !== 'all' && $(this).attr('data-category') !== category);
+                });
+            }
+            $(document).on('click', '.logFilter', function () {
+                filterLog($(this).attr('data-category'));
+            });
+            var itemSortOrder = {};
+            function sortItems(target, sortOrder) {
+                var rows = $(target).children('.item').get();
+                rows.sort(function (a, b) {
+                    if (sortOrder !== 'default') {
+                        var amountA = Number($(a).children('.itemName').children('.itemHas').attr('data-has'));
+                        var amountB = Number($(b).children('.itemName').children('.itemHas').attr('data-has'));
+                        if (!Number.isFinite(amountA)) amountA = 0;
+                        if (!Number.isFinite(amountB)) amountB = 0;
+                        if (amountA !== amountB) {
+                            return sortOrder === 'amount-asc' ? amountA - amountB : amountB - amountA;
+                        }
+                    }
+                    return Number($(a).attr('data-id')) - Number($(b).attr('data-id'));
+                });
+                $.each(rows, function (index, row) {
+                    $(target).append(row);
+                });
+            }
+            function applyItemSorts() {
+                $.each(itemSortOrder, function (target, sortOrder) {
+                    sortItems(target, sortOrder);
+                });
+            }
+            $(document).on('click', '.itemSortButton', function () {
+                var target = $(this).attr('data-sort-target');
+                var button = $(this).siblings('.itemSortButton[data-sort-order="amount"]');
+                var sortOrder;
+                if ($(this).attr('data-sort-order') === 'amount') {
+                    sortOrder = itemSortOrder[target] === 'amount-desc' ? 'amount-asc' : 'amount-desc';
+                    button.attr('title', sortOrder === 'amount-desc' ? 'Sorted largest to smallest; click again for smallest first.' : 'Sorted smallest to largest; click again for largest first.');
+                } else {
+                    sortOrder = 'default';
+                    button.attr('title', 'Sort by amount; click again to reverse the order.');
+                }
+                itemSortOrder[target] = sortOrder;
+                sortItems(target, sortOrder);
+            });
+            $(document).on('click', '.logEntryOpen', function () {
+                var tabByType = {
+                    Variable: 'variableLoader',
+                    Switch: 'switchLoader',
+                    Weapon: 'weaponLoader',
+                    Armor: 'armorLoader',
+                    Item: 'itemLoader'
+                };
+                var tab = tabByType[$(this).attr('data-type')];
+                var id = $(this).attr('data-id');
+                if (!tab || !id) return;
+
+                $('span.headerCol[data-toggle="' + tab + '"]').trigger('click');
+                $('.item.logTarget').removeClass('logTarget');
+                var row = $('#' + tab + ' .item').filter(function () {
+                    return String($(this).attr('data-id')) === String(id);
+                }).first();
+                if (row.length) {
+                    row.addClass('logTarget');
+                    row[0].scrollIntoView({ block: 'center' });
+                }
+            });
+            function eventUsesLogTarget(eventData, targetType, targetId) {
+                var found = false;
+                $.each(eventData.pages || [], function (pageIndex, page) {
+                    $.each(page.list || [], function (commandIndex, command) {
+                        var params = command.parameters || [];
+                        if (targetType === 'Switch') {
+                            if (command.code === 111 && params[0] === 0 && Number(params[1]) === targetId) {
+                                found = true;
+                            } else if (command.code === 121 && targetId >= Number(params[0]) && targetId <= Number(params[1])) {
+                                found = true;
+                            }
+                        } else if (targetType === 'Variable') {
+                            if (command.code === 111 && params[0] === 1 && Number(params[1]) === targetId) {
+                                found = true;
+                            } else if (command.code === 122 &&
+                                ((targetId >= Number(params[0]) && targetId <= Number(params[1])) ||
+                                (params[3] === 1 && Number(params[4]) === targetId))) {
+                                found = true;
+                            } else if (command.code === 285 && Number(params[0]) === targetId) {
+                                found = true;
+                            }
+                        } else {
+                            var itemCommandCode = { Item: 126, Weapon: 127, Armor: 128 }[targetType];
+                            var shopType = { Item: 0, Weapon: 1, Armor: 2 }[targetType];
+                            if ((targetType === 'Item' && command.code === 111 && params[0] === 4 && Number(params[1]) === targetId) ||
+                                (command.code === itemCommandCode && Number(params[0]) === targetId) ||
+                                ((command.code === 302 || command.code === 605) && params[0] === shopType && Number(params[1]) === targetId)) {
+                                found = true;
+                            }
+                        }
+                        if (found) return false;
+                    });
+                    if (found) return false;
+                });
+                return found;
+            }
+            function searchLogTargetInEvents(targetType, targetId, targetName) {
+                var mapInfos = opener.$dataMapInfos || [];
+                var maps = [];
+                var matches = [];
+                var failures = [];
+                $.each(mapInfos, function (index, info) {
+                    if (info && info.id) maps.push(info);
+                });
+
+                $('#eventSearchTitle').text('Searching for ' + targetType.toLowerCase() + ' ' + targetId + ': ' + targetName);
+                $('#eventSearchResults').empty().append($('<p></p>').text('Searching ' + maps.length + ' maps...'));
+                $('#eventSearch').show();
+
+                function loadNextMap(index) {
+                    if (index >= maps.length) {
+                        renderEventSearchResults(matches, failures);
+                        return;
+                    }
+                    var mapInfo = maps[index];
+                    var mapFile = 'data/Map' + ('000' + mapInfo.id).slice(-3) + '.json';
+                    $('#eventSearchResults').empty().append($('<p></p>').text('Searching map ' + (index + 1) + ' of ' + maps.length + ': ' + mapInfo.name));
+                    $.ajax({ url: mapFile, dataType: 'json' }).done(function (mapData) {
+                        mapData.mapId = mapInfo.id;
+                        $.each(mapData.events || [], function (eventIndex, eventData) {
+                            if (eventData && eventData.id && eventUsesLogTarget(eventData, targetType, Number(targetId))) {
+                                matches.push({
+                                    mapName: mapInfo.name,
+                                    mapId: mapInfo.id,
+                                    eventName: eventData.name,
+                                    x: eventData.x,
+                                    y: eventData.y,
+                                    eventId: eventData.id
+                                });
+                            }
+                        });
+                    }).fail(function (xhr, status, error) {
+                        failures.push(mapInfo.name + ' (Map' + ('000' + mapInfo.id).slice(-3) + ')');
+                        console.error('Failed to search events in ' + mapFile + ':', status, error);
+                    }).always(function () {
+                        loadNextMap(index + 1);
+                    });
+                }
+                loadNextMap(0);
+            }
+            function renderEventSearchResults(matches, failures) {
+                var results = $('#eventSearchResults').empty();
+                $('<p></p>').text(matches.length + ' matching event(s) found.').appendTo(results);
+                $.each(matches, function (index, match) {
+                    var result = $('<div class="eventSearchResult"></div>');
+                    $('<span></span>')
+                        .text(match.mapName + ' — ' + match.eventName + ' (Event ' + match.eventId + ') at (' + match.x + ', ' + match.y + ')')
+                        .appendTo(result);
+                    $('<button type="button" class="eventSearchTeleport">Teleport nearby</button>')
+                        .attr('data-map-id', match.mapId)
+                        .attr('data-event-id', match.eventId)
+                        .attr('data-event-x', match.x)
+                        .attr('data-event-y', match.y)
+                        .appendTo(result);
+                    results.append(result);
+                });
+                if (matches.length === 0 && failures.length === 0) {
+                    $('<p></p>').text('No events use this switch or variable.').appendTo(results);
+                }
+                if (failures.length) {
+                    $('<p class="eventSearchError"></p>')
+                        .text('Could not search ' + failures.length + ' map(s): ' + failures.join(', '))
+                        .appendTo(results);
+                }
+            }
+            $(document).on('click', '.logEventSearch', function () {
+                searchLogTargetInEvents($(this).attr('data-type'), $(this).attr('data-id'), $(this).siblings('.logEntryOpen').attr('data-name'));
+            });
+            $(document).on('click', '#closeEventSearch', function () {
+                $('#eventSearch').hide();
+            });
+            function findEnclosedRoomLocation(gameMap) {
+                var width = gameMap.width();
+                var height = gameMap.height();
+                var directions = [
+                    { dx: 0, dy: 1, direction: 2, reverse: 8 },
+                    { dx: -1, dy: 0, direction: 4, reverse: 6 },
+                    { dx: 1, dy: 0, direction: 6, reverse: 4 },
+                    { dx: 0, dy: -1, direction: 8, reverse: 2 }
+                ];
+                var visited = new Set();
+                var areas = [];
+                function key(x, y) {
+                    return y * width + x;
+                }
+                function walkable(x, y) {
+                    if (!gameMap.isValid(x, y)) return false;
+                    return directions.some(function (step) {
+                        var nextX = x + step.dx;
+                        var nextY = y + step.dy;
+                        return gameMap.isValid(nextX, nextY) &&
+                            gameMap.isPassable(x, y, step.direction) &&
+                            gameMap.isPassable(nextX, nextY, step.reverse);
+                    });
+                }
+                for (var y = 0; y < height; y++) {
+                    for (var x = 0; x < width; x++) {
+                        var tileKey = key(x, y);
+                        if (visited.has(tileKey) || !walkable(x, y)) continue;
+
+                        var queue = [{ x: x, y: y }];
+                        var area = [];
+                        visited.add(tileKey);
+                        for (var queueIndex = 0; queueIndex < queue.length; queueIndex++) {
+                            var current = queue[queueIndex];
+                            area.push(current);
+                            directions.forEach(function (step) {
+                                var nextX = current.x + step.dx;
+                                var nextY = current.y + step.dy;
+                                var nextKey = key(nextX, nextY);
+                                if (!gameMap.isValid(nextX, nextY) || visited.has(nextKey) ||
+                                    !gameMap.isPassable(current.x, current.y, step.direction) ||
+                                    !gameMap.isPassable(nextX, nextY, step.reverse)) return;
+                                visited.add(nextKey);
+                                queue.push({ x: nextX, y: nextY });
+                            });
+                        }
+
+                        var touchesMapEdge = area.some(function (point) {
+                            return point.x === 0 || point.y === 0 || point.x === width - 1 || point.y === height - 1;
+                        });
+                        if (!touchesMapEdge && area.length >= 2) areas.push(area);
+                    }
+                }
+                if (!areas.length) return null;
+
+                function bounds(area) {
+                    return area.reduce(function (result, point) {
+                        result.minX = Math.min(result.minX, point.x);
+                        result.maxX = Math.max(result.maxX, point.x);
+                        result.minY = Math.min(result.minY, point.y);
+                        result.maxY = Math.max(result.maxY, point.y);
+                        return result;
+                    }, { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity });
+                }
+                var areaBounds = areas.map(bounds);
+                var candidates = areas.filter(function (area, index) {
+                    var inner = areaBounds[index];
+                    return areas.some(function (outer, outerIndex) {
+                        if (index === outerIndex || outer.length <= area.length) return false;
+                        var outerBounds = areaBounds[outerIndex];
+                        return outerBounds.minX <= inner.minX && outerBounds.maxX >= inner.maxX &&
+                            outerBounds.minY <= inner.minY && outerBounds.maxY >= inner.maxY;
+                    });
+                });
+                var pool = candidates.length ? candidates : areas;
+                pool.sort(function (a, b) {
+                    return candidates.length ? a.length - b.length : b.length - a.length;
+                });
+                var selected = pool[0];
+                var available = selected.filter(function (point) {
+                    return gameMap.eventsXy(point.x, point.y).length === 0;
+                });
+                if (!available.length) return null;
+
+                var centerX = selected.reduce(function (sum, point) { return sum + point.x; }, 0) / selected.length;
+                var centerY = selected.reduce(function (sum, point) { return sum + point.y; }, 0) / selected.length;
+                available.sort(function (a, b) {
+                    return Math.abs(a.x - centerX) + Math.abs(a.y - centerY) -
+                        (Math.abs(b.x - centerX) + Math.abs(b.y - centerY));
+                });
+                return available[0];
+            }
+            function teleportToEnclosedRoom(mapId) {
+                if (!opener.$dataMapInfos || !opener.$dataMapInfos[mapId]) {
+                    console.error('Cannot teleport: map not found.', mapId);
+                    return false;
+                }
+                function movePlayerToPassableLocation() {
+                    var location = findEnclosedRoomLocation(opener.$gameMap);
+                    if (!location) {
+                        console.error('No enclosed room found on map.', mapId);
+                        return false;
+                    }
+                    opener.$gamePlayer.locate(location.x, location.y);
+                    opener.$gamePlayer.setDirection(2);
+                    opener.$gamePlayer.refresh();
+                    console.log('Teleported inside enclosed room:', {
+                        mapId: mapId,
+                        mapName: opener.$dataMapInfos[mapId].name,
+                        x: location.x,
+                        y: location.y
+                    });
+                    return true;
+                }
+
+                if (opener.__cheatEventTeleportPending) {
+                    console.warn('A teleport request is already pending.');
+                    return false;
+                }
+                if (opener.$gameMap.mapId() === mapId) {
+                    return movePlayerToPassableLocation();
+                }
+
+                var sceneMapPrototype = opener.Scene_Map && opener.Scene_Map.prototype;
+                if (!sceneMapPrototype || typeof sceneMapPrototype.onMapLoaded !== 'function') {
+                    console.error('Cannot teleport: map loading hook is unavailable.');
+                    return false;
+                }
+                var originalOnMapLoaded = sceneMapPrototype.onMapLoaded;
+                var completed = false;
+                var timeoutId;
+                function restoreHook() {
+                    if (completed) return;
+                    completed = true;
+                    if (sceneMapPrototype.onMapLoaded === onMapLoaded) {
+                        sceneMapPrototype.onMapLoaded = originalOnMapLoaded;
+                    }
+                    opener.__cheatEventTeleportPending = false;
+                    if (timeoutId) opener.clearTimeout(timeoutId);
+                }
+                function onMapLoaded() {
+                    originalOnMapLoaded.apply(this, arguments);
+                    if (completed || opener.$gameMap.mapId() !== mapId) return;
+                    try {
+                        movePlayerToPassableLocation();
+                    } catch (error) {
+                        console.error('Failed to find a passable teleport location:', error);
+                    } finally {
+                        restoreHook();
+                    }
+                }
+
+                opener.__cheatEventTeleportPending = true;
+                sceneMapPrototype.onMapLoaded = onMapLoaded;
+                timeoutId = opener.setTimeout(restoreHook, 15000);
+                try {
+                    opener.$gamePlayer.reserveTransfer(mapId, 0, 0, 2, 0);
+                } catch (error) {
+                    restoreHook();
+                    console.error('Teleport request failed:', error);
+                    return false;
+                }
+                return true;
+            }
+            $(document).on('click', '.eventSearchTeleport', function () {
+                var mapId = Number($(this).attr('data-map-id'));
+                var eventId = Number($(this).attr('data-event-id'));
+                var eventX = Number($(this).attr('data-event-x'));
+                var eventY = Number($(this).attr('data-event-y'));
+                if (!Number.isFinite(eventId) || !Number.isFinite(eventX) || !Number.isFinite(eventY)) {
+                    console.error('Cannot teleport: invalid event ID or event coordinates.', eventId, eventX, eventY);
+                    return;
+                }
+                if (!teleportToEnclosedRoom(mapId)) return;
+                $('#eventSearch').hide();
+            });
+            $(document).on('click', '#eventSearch', function (event) {
+                if (event.target === this) $(this).hide();
+            });
+            $(document).on('keydown', function (event) {
+                if (event.key === 'Escape') $('#eventSearch').hide();
+            });
             function getParam(Actor, ID) {
                 /*
                     0-MaxHP = Maximum HP
@@ -140,6 +535,119 @@
             function setParam(Actor, ID, Value) {
                 opener.$gameActors.actor(Actor).setParam(ID, parseInt(Value));
             }
+            var instantKillSkillNote = '<cheatInstantKillAllEnemies>';
+            function initializeInstantKillSkillCooldownData(skill) {
+                if (!skill.cooldown) skill.cooldown = {};
+                if (!skill.stypeCooldown) skill.stypeCooldown = {};
+                if (skill.globalCooldown === undefined) skill.globalCooldown = 0;
+                if (skill.afterBattleCooldown === undefined) skill.afterBattleCooldown = false;
+                if (skill.cooldownSteps === undefined) skill.cooldownSteps = 1;
+                if (skill.warmup === undefined) skill.warmup = 0;
+                if (skill.bypassCooldown === undefined) skill.bypassCooldown = false;
+                if (typeof skill.cooldownEval !== 'string') skill.cooldownEval = '';
+                if (typeof skill.warmupEval !== 'string') skill.warmupEval = '';
+                if (!skill.cooldownChange) skill.cooldownChange = {};
+                if (!skill.stypeCooldownChange) skill.stypeCooldownChange = {};
+                if (skill.globalCooldownChange === undefined) skill.globalCooldownChange = 0;
+                if (!skill.warmupChange) skill.warmupChange = {};
+                if (!skill.stypeWarmupChange) skill.stypeWarmupChange = {};
+                if (skill.globalWarmupChange === undefined) skill.globalWarmupChange = 0;
+                if (!skill.cooldownDuration) skill.cooldownDuration = {};
+                if (!skill.stypeCooldownDuration) skill.stypeCooldownDuration = {};
+                if (skill.globalCooldownDuration === undefined) skill.globalCooldownDuration = 1;
+                if (!skill.cooldownRate) skill.cooldownRate = {};
+                if (!skill.stypeCooldownRate) skill.stypeCooldownRate = {};
+                if (skill.globalCooldownRate === undefined) skill.globalCooldownRate = 1;
+            }
+            function ensureInstantKillSkill() {
+                var skills = opener.$dataSkills;
+                var skill = null;
+                for (var i = 1; i < skills.length; i++) {
+                    if (skills[i] && skills[i].note && skills[i].note.indexOf(instantKillSkillNote) !== -1) {
+                        skill = skills[i];
+                        break;
+                    }
+                }
+                if (!skill) {
+                    skill = {
+                        id: skills.length,
+                        animationId: 0,
+                        damage: { critical: false, elementId: 0, formula: 'b.hp * 4 + b.def * 4 + 1', type: 1, variance: 0 },
+                        description: 'Deals overwhelming damage to all enemies.',
+                        effects: [],
+                        hitType: 0,
+                        iconIndex: 0,
+                        meta: {},
+                        message1: '%1 uses Instant Kill!',
+                        message2: '',
+                        mpCost: 0,
+                        name: 'Instant Kill (All Enemies)',
+                        note: instantKillSkillNote,
+                        occasion: 1,
+                        repeats: 1,
+                        requiredWtypeId1: 0,
+                        requiredWtypeId2: 0,
+                        scope: 2,
+                        speed: 0,
+                        stypeId: 1,
+                        successRate: 100,
+                        tpCost: 0,
+                        tpGain: 0,
+                        messageType: 1
+                    };
+                    skills[skill.id] = skill;
+                }
+                skill.meta = skill.meta || {};
+                initializeInstantKillSkillCooldownData(skill);
+                skill.bypassCooldown = true;
+                skill.mpCost = 0;
+                skill.tpCost = 0;
+                skill.occasion = 0;
+                (opener.$gameActors._data || []).forEach(function (actor) {
+                    if (!actor) return;
+                    if (actor._warmupTurns) actor._warmupTurns[skill.id] = 0;
+                    if (actor._cooldownTurns) actor._cooldownTurns[skill.id] = 0;
+                });
+                return skill;
+            }
+            function addInstantKillSkillType(actorId, skillTypeId) {
+                var actorData = opener.$dataActors[actorId];
+                if (!actorData) return;
+                actorData.traits = actorData.traits || [];
+                var hasSkillType = actorData.traits.some(function (trait) {
+                    return trait.code === 41 && trait.dataId === skillTypeId;
+                });
+                if (!hasSkillType) {
+                    actorData.traits.push({ code: 41, dataId: skillTypeId, value: 1 });
+                }
+            }
+            function restoreInstantKillSkill() {
+                var expectedId = opener.$dataSkills.length;
+                var alreadyLearned = (opener.$gameActors._data || []).some(function (actor) {
+                    return actor && actor._skills && actor._skills.indexOf(expectedId) !== -1;
+                });
+                if (!alreadyLearned) return;
+                var skill = ensureInstantKillSkill();
+                (opener.$gameActors._data || []).forEach(function (actor) {
+                    if (actor && actor._skills && actor._skills.indexOf(skill.id) !== -1) {
+                        addInstantKillSkillType(actor.actorId(), skill.stypeId);
+                    }
+                });
+            }
+            function teachInstantKillSkillToAllActors() {
+                var skill = ensureInstantKillSkill();
+                var taughtCount = 0;
+                $.each(opener.$dataActors || [], function (actorId, actorData) {
+                    if (!actorId || !actorData) return;
+                    var actor = opener.$gameActors.actor(actorId);
+                    addInstantKillSkillType(actorId, skill.stypeId);
+                    if (!actor.isLearnedSkill(skill.id)) {
+                        actor.learnSkill(skill.id);
+                        taughtCount++;
+                    }
+                });
+                alert('Instant Kill (All Enemies) is ready. Learned by ' + taughtCount + ' actor(s).');
+            }
             var totalActors, FoundActors;
             function addActors() {
                 $('#actorLoader .actorItem').remove();
@@ -149,7 +657,8 @@
                     var actorHP = opener.$gameActors.actor(aCount).hp;
                     var actorMP = opener.$gameActors.actor(aCount).mp;
                     var actorLevel = opener.$gameActors.actor(aCount).level;
-                    var ActorHTML = '<div class="actorItem" data-id="' + aCount + '"><span class="actorName"><i class="fas fa-user"></i>&nbsp;' + actorName + '</span><span class="itemName"><b class="itemHas">' + actorHP + '</b>HP</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="HP">Set</a><span class="itemName"><b class="itemHas">' + actorMP + '</b>MP</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="MP">Set</a><span class="itemName"><b class="itemHas">' + actorLevel + '</b>Level</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="LVL">Set</a><actorParam></div>';
+                    var actorExp = opener.$gameActors.actor(aCount).currentExp();
+                    var ActorHTML = '<div class="actorItem" data-id="' + aCount + '"><span class="actorName"><i class="fas fa-user"></i>&nbsp;' + actorName + '</span><span class="itemName"><b class="itemHas">' + actorHP + '</b>HP</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="HP">Set</a><span class="itemName"><b class="itemHas">' + actorMP + '</b>MP</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="MP">Set</a><span class="itemName"><b class="itemHas">' + actorLevel + '</b>Level</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="LVL">Set</a><span class="itemName"><b class="itemHas">' + actorExp + '</b>EXP</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="EXP">Add EXP</a><span class="itemName">Add levels</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="ADDLEVELS">Add Levels</a><span class="itemName">Skills</span><a href="javascript:void(0);" draggable="false" class="addItemActor" data-type="SKILL">Add skill</a><actorParam></div>';
                     var ParamHTML = '<label class="ActorStat"><span><b>(MaxHP)</b> Maximum HP</span><input type="number" min=0 max=9999 class="MaxHP" value="' + getParam(aCount, 0) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(MaxMP)</b> Maximum MP</span><input type="number" min=0 max=9999 class="MaxMP" value="' + getParam(aCount, 1) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(ATK)</b> Attack</span><input type="number" min=0 max=9999 class="ATK" value="' + getParam(aCount, 2) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(DEF)</b> Defense</span><input type="number" min=0 max=9999 class="DEF" value="' + getParam(aCount, 3) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(MAT)</b> Magic Attack</span><input type="number" min=0 max=9999 class="MAT" value="' + getParam(aCount, 4) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(MDEF)</b> Magic Defense</span><input type="number" min=0 max=9999 class="MDEF" value="' + getParam(aCount, 5) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(AGI)</b> Agility</span><input type="number" min=0 max=9999 class="AGI" value="' + getParam(aCount, 6) + '" data-id="' + aCount + '"></label><label class="ActorStat"><span><b>(LUK)</b> Luck</span><input type="number" min=0 max=9999 class="LUK" value="' + getParam(aCount, 7) + '" data-id="' + aCount + '"></label>';
                     try {
                         opener.$gameActors.actor(aCount).setParam(1, getParam(aCount, 1));
@@ -168,11 +677,13 @@
                     var actorHP = opener.$gameActors._data[i]._hp;
                     var actorMP = opener.$gameActors._data[i]._mp;
                     var actorLevel = opener.$gameActors._data[i]._level;
+                    var actorExp = opener.$gameActors._data[i].currentExp();
 
                     try {
                         $(this).children('.itemName')[0].children[0].innerText = actorHP; //HP
                         $(this).children('.itemName')[1].children[0].innerText = actorMP; //MP
                         $(this).children('.itemName')[2].children[0].innerText = actorLevel; //Level
+                        $(this).children('.itemName')[3].children[0].innerText = actorExp; //EXP
                     } catch (err) { }
 
                     if (focused !== "MaxHP") {
@@ -204,6 +715,18 @@
                 if (totalActors > FoundActors) {
                     addActors();
                 }
+            }
+            function openSkillPicker(actorId) {
+                var skillList = $('#skillPickerList').empty();
+                $.each(opener.$dataSkills || [], function (index, skill) {
+                    if (!skill || !skill.id || typeof skill.name !== 'string' || !$.trim(skill.name)) return;
+                    $('<button type="button" class="skillChoice"></button>')
+                        .attr('data-id', skill.id)
+                        .text(skill.id + ': ' + skill.name)
+                        .appendTo(skillList);
+                });
+                $('#skillPicker').attr('data-actor-id', actorId).show();
+                $('#skillSearch').val('').trigger('input').focus();
             }
             $(document).on('change, click, keypress', '.MaxHP, .MaxMP, .ATK, .DEF, .MAT, .MDEF, .AGI, .LUK', function () {
                 var Actor = $(this).attr('data-id');
@@ -290,7 +813,7 @@
                         $(this).children('.itemName').children('.itemHas').attr('data-has', inPosession);
                         $(this).children('.itemName').children('.itemHas').text("(" + inPosession + ")");
                         if (PrevValue != inPosession && !isNaN(PrevValue) || !isNaN(inPosession)) {
-                            log(inName, logType, PrevValue, inPosession);
+                            log(inName, logType, PrevValue, inPosession, id);
                         }
                     });
                 }
@@ -331,15 +854,16 @@
                         }
 
                         if (PrevValue.toLowerCase() != inPosession.toLowerCase()) {
-                            log(inName, logType, PrevValue, inPosession);
+                            log(inName, logType, PrevValue, inPosession, id);
                         }
                     });
                 }
+                applyItemSorts();
             }
             function getMaps() {
                 $.each(opener.$dataMapInfos, function (i, obj) {
                     if (i != 0 && opener.$dataMapInfos[i]) {
-                        $('.selMap').append('<option value="' + opener.$dataMapInfos[i].id + '">' + opener.$dataMapInfos[i].name + '</option>');
+                        $('.selMap').append('<option value="' + obj.id + '">' + obj.id + ': ' + obj.name + '</option>');
                     }
                 });
                 updateMap();
@@ -354,7 +878,7 @@
                 } catch (err) { }
             }
             $(document).on('change', '.selMap', function () {
-                opener.$gamePlayer.reserveTransfer($(this).val(), opener.$gamePlayer.x, opener.$gamePlayer.y, opener.$gamePlayer._direction, 0);
+                teleportToEnclosedRoom(Number($(this).val()));
             });
             function getPosition() {
                 if ($('.locX').val() == "") {
@@ -418,8 +942,11 @@
                 }
                 var PrevValue;
                 if (fileType == "system.json" && isBoolean) {
-                    PrevValue = $('#switchLoader [data-id="' + id + '"][data-type="' + fileType + '"]').siblings('.itemName').children('.itemHas').attr('data-has');
-                    $('#switchLoader [data-id="' + id + '"][data-type="' + fileType + '"]').parent('.item').html('<span class="itemName"><b class="itemHas" data-has="' + inPosession + '">(' + showPosession + ')</b>' + inName + '</span><a href="javascript:void(0);" draggable="false" class="boolean" data-id="' + id + '" data-name="' + inName + '" data-type="' + fileType + '">' + buttonText + '</a>');
+                    var switchRow = $('#switchLoader [data-id="' + id + '"][data-type="' + fileType + '"]').parent('.item');
+                    var itemIndex = switchRow.children('.itemName').children('.index').text() || id;
+                    PrevValue = switchRow.children('.itemName').children('.itemHas').attr('data-has');
+                    switchRow.html('<span class="itemName"><b class="index">' + itemIndex + '</b><b class="itemHas" data-has="' + inPosession + '">(' + showPosession + ')</b>' + inName + '</span><a href="javascript:void(0);" draggable="false" class="boolean" data-id="' + id + '" data-name="' + inName + '" data-type="' + fileType + '">' + buttonText + '</a>');
+                    addItemLockButton(switchRow);
 
                     if (inPosession == "0" | inPosession == "false") {
                         inPosession = "False";
@@ -432,10 +959,19 @@
                         PrevValue = "True";
                     }
                 } else {
-                    PrevValue = $('[data-id="' + id + '"][data-type="' + fileType + '"]').not('.boolean').siblings('.itemName').children('.itemHas').attr('data-has');
-                    $('[data-id="' + id + '"][data-type="' + fileType + '"]').not('.boolean').parent('.item').html('<a href="javascript:void(0);" draggable="false" class="addToFav"></a><span class="itemName"><b class="itemHas" data-has="' + inPosession + '">(' + inPosession + ')</b>' + inName + '</span><a href="javascript:void(0);" draggable="false" class="addToItem">+' + easyEdit + '</a><a href="javascript:void(0);" draggable="false" class="removeFromItem">-' + easyEdit + '</a><a href="javascript:void(0);" draggable="false" class="' + buttonClass + '" data-id="' + id + '" data-name="' + inName + '" data-type="' + fileType + '">' + buttonText + '</a>');
+                    var variableRows = $('[data-id="' + id + '"][data-type="' + fileType + '"]').not('.boolean').parent('.item');
+                    PrevValue = variableRows.children('.itemName').children('.itemHas').attr('data-has');
+                    variableRows.each(function () {
+                        var itemIndex = $(this).children('.itemName').children('.index').text();
+                        var indexMarkup = itemIndex ? '<b class="index">' + itemIndex + '</b>' : '';
+                        $(this).html('<a href="javascript:void(0);" draggable="false" class="addToFav"></a><span class="itemName">' + indexMarkup + '<b class="itemHas" data-has="' + inPosession + '">(' + inPosession + ')</b>' + inName + '</span><a href="javascript:void(0);" draggable="false" class="addToItem">+' + easyEdit + '</a><a href="javascript:void(0);" draggable="false" class="removeFromItem">-' + easyEdit + '</a><a href="javascript:void(0);" draggable="false" class="' + buttonClass + '" data-id="' + id + '" data-name="' + inName + '" data-type="' + fileType + '">' + buttonText + '</a>');
+                        if (fileType === 'system.json' || fileType === 'items.json' || fileType === 'weapons.json') {
+                            addItemLockButton($(this));
+                        }
+                    });
                 }
-                log(inName, logType, PrevValue, inPosession);
+                log(inName, logType, PrevValue, inPosession, id);
+                applyItemSorts();
             }
             //       (ID of item, Amount ot add)
             function addItem(id, value, fileType, set, isBoolean) {
@@ -550,8 +1086,43 @@
                             opener.$gameActors._data[id]._level = parseInt(value);
                         }
                     }
+                } else if (type == "EXP") {
+                    actor = opener.$gameActors.actor(id);
+                    value = prompt("How much EXP to add?", 1);
+                    if (value != null && value !== "" && !isNaN(value) && parseInt(value, 10) > 0) {
+                        actor.changeExp(actor.currentExp() + parseInt(value, 10), false);
+                    }
+                } else if (type == "ADDLEVELS") {
+                    actor = opener.$gameActors.actor(id);
+                    value = prompt("How many levels to add?", 1);
+                    if (value != null && value !== "" && !isNaN(value) && parseInt(value, 10) > 0) {
+                        actor.changeLevel(actor.level + parseInt(value, 10), false);
+                    }
+                } else if (type == "SKILL") {
+                    openSkillPicker(id);
                 }
                 refreshActor();
+            });
+            $(document).on('input', '#skillSearch', function () {
+                var query = $(this).val().toLowerCase();
+                $('#skillPickerList .skillChoice').each(function () {
+                    $(this).toggle($(this).text().toLowerCase().indexOf(query) !== -1);
+                });
+            });
+            $(document).on('click', '.skillChoice', function () {
+                var actorId = $('#skillPicker').attr('data-actor-id');
+                opener.$gameActors.actor(actorId).learnSkill(parseInt($(this).attr('data-id'), 10));
+                $('#skillPicker').hide();
+                refreshActor();
+            });
+            $(document).on('click', '#closeSkillPicker', function () {
+                $('#skillPicker').hide();
+            });
+            $(document).on('click', '#skillPicker', function (event) {
+                if (event.target === this) $(this).hide();
+            });
+            $(document).on('keydown', function (event) {
+                if (event.key === 'Escape') $('#skillPicker').hide();
             });
 
             $(document).on('click', '.addToItem', function (i, value) {
@@ -563,7 +1134,11 @@
             $(document).on('click', '.removeFromItem', function (i, value) {
                 var id = $(this).siblings('a').last().attr('data-id');
                 var dataType = $(this).siblings('a').last().attr('data-type');
-                addItem(id, parseInt(parseInt($(this).siblings('.itemName').children('b').attr('data-has')) - easyEdit), dataType, true);
+                var currentValue = Number($(this).siblings('.itemName').children('.itemHas').attr('data-has'));
+                var decrement = Number(easyEdit);
+                if (!Number.isFinite(currentValue)) currentValue = 0;
+                if (!Number.isFinite(decrement)) return;
+                addItem(id, currentValue - decrement, dataType, true);
                 refreshItem(id, dataType);
             });
             $(document).on('click', '.addItemAll', function (i, value) {
@@ -590,6 +1165,7 @@
                     var CurrentItem = $(this).children('a').last();
                     addItem(CurrentItem.attr('data-id'), 1, CurrentItem.attr('data-type'));
                 });
+                applyItemSorts();
             });
 
             $(document).on('click', '.config', function () {
@@ -794,7 +1370,7 @@ function populateItems(file, target, isSwitch) {
     isSwitch = isSwitch || false;
 
     // Clear only the target loader (avoid wiping other tabs)
-    $(target).empty();
+    $(target).children('.item').remove();
 
     // Determine the filename (e.g., "system.json", "weapons.json")
     var fileType = file.substring(file.lastIndexOf('/') + 1);
@@ -869,6 +1445,9 @@ function populateItems(file, target, isSwitch) {
                 );
             }
         });
+        $(target).children('.item').each(function () {
+            addItemLockButton($(this));
+        });
 
         // Keep gold display in sync
         refreshGold();
@@ -895,7 +1474,7 @@ function populateItems(file, target, isSwitch) {
                     $(target).append(
                         '<div class="item" data-id="' + obj.id + '">' +
                             '<a href="javascript:void(0);" draggable="false" class="addToFav"></a>' +
-                            '<span class="itemName"><b class=index>' + i + '</b>' +
+                            '<span class="itemName"><b class=index>' + obj.id + '</b>' +
                             '<b class="itemHas" data-has="' + inPosession + '">(' + inPosession + ')</b>' +
                             obj.name + '</span>' +
                             '<a href="javascript:void(0);" draggable="false" class="addToItem">+' + easyEdit + '</a>' +
@@ -904,6 +1483,11 @@ function populateItems(file, target, isSwitch) {
                         '</div>'
                     );
                 });
+                if (fileType === 'weapons.json' || fileType === 'items.json') {
+                    $(target).children('.item').each(function () {
+                        addItemLockButton($(this));
+                    });
+                }
 
                 // Keep gold display in sync
                 refreshGold();
@@ -927,18 +1511,10 @@ function populateItems(file, target, isSwitch) {
             });
             $('#search').on('input', function () {
                 if ($(this).val() != "Click to search") {
+                    var search = $.trim($(this).val()).toLowerCase();
                     $('.item').each(function () {
-                        var search = $('#search').val();
                         var item = $(this).children('.itemName').text().toLowerCase();
-                        if (search !== '') {
-                            if (item.indexOf(search) >= 0) {
-                                $(this).show();
-                            } else {
-                                $(this).hide();
-                            }
-                        } else {
-                            $(this).show();
-                        }
+                        $(this).toggle(search === '' || item.indexOf(search) >= 0);
                     });
                 }
             });
@@ -995,8 +1571,168 @@ function populateItems(file, target, isSwitch) {
                             chars.recoverAll();
                         });
                         break;
+                    case 'GiveInstantKillSkill':
+                        teachInstantKillSkillToAllActors();
+                        break;
+                    case 'ToggleRandomEncounters':
+                        if (opener.$gameSystem.isEncounterEnabled()) {
+                            opener.$gameSystem.disableEncounter();
+                        } else {
+                            opener.$gameSystem.enableEncounter();
+                        }
+                        CheckEncounterState();
+                        break;
+                    case 'CaptureScreenshot':
+                        captureGameScreenshot();
+                        break;
                 }
             });
+            function captureGameScreenshot() {
+                try {
+                    var screenshot = opener.SceneManager.snap();
+                    if (!screenshot || !screenshot._canvas) {
+                        throw new Error('The game did not provide a screenshot canvas.');
+                    }
+                    var imageData = screenshot._canvas.toDataURL('image/png');
+                    var imageBase64 = imageData.replace(/^data:image\/png;base64,/, '');
+                    if (imageBase64 === imageData) {
+                        throw new Error('The game screenshot could not be encoded as PNG.');
+                    }
+
+                    var fs = require('fs');
+                    var path = require('path');
+                    var screenshotDirectory = path.join(process.cwd(), 'Screenshots');
+                    if (!fs.existsSync(screenshotDirectory)) {
+                        fs.mkdirSync(screenshotDirectory);
+                    }
+                    var now = new Date();
+                    var timestamp = [
+                        now.getFullYear(),
+                        ('0' + (now.getMonth() + 1)).slice(-2),
+                        ('0' + now.getDate()).slice(-2),
+                        '_',
+                        ('0' + now.getHours()).slice(-2),
+                        ('0' + now.getMinutes()).slice(-2),
+                        ('0' + now.getSeconds()).slice(-2),
+                        '_',
+                        ('00' + now.getMilliseconds()).slice(-3)
+                    ].join('');
+                    var screenshotPath = path.join(screenshotDirectory, 'Screenshot_' + timestamp + '.png');
+                    fs.writeFileSync(screenshotPath, Buffer.from(imageBase64, 'base64'));
+                    alert('Screenshot saved to:\n' + screenshotPath);
+                } catch (error) {
+                    console.error('Failed to capture game screenshot:', error);
+                    alert('Could not save screenshot: ' + error.message);
+                }
+            }
+            function getHpTeam(type) {
+                return type === 'enemy' ? opener.$gameTroop.members() : opener.$gameParty.members();
+            }
+            function refreshBattlerHpControls() {
+                var container = $('#battlerHpControls').empty();
+                var groups = [
+                    { type: 'enemy', title: 'Current enemies', battlers: opener.$gameTroop.members() },
+                    { type: 'party', title: 'Party members', battlers: opener.$gameParty.members() }
+                ];
+                $.each(groups, function (groupIndex, group) {
+                    var team = $('<div class="hpTeam"></div>').attr('data-target-type', group.type);
+                    $('<h3></h3>').text(group.title + ' (' + group.battlers.length + ')').appendTo(team);
+                    if (!group.battlers.length) {
+                        $('<p></p>').text(group.type === 'enemy' ? 'No current enemies.' : 'No party members.').appendTo(team);
+                        container.append(team);
+                        return;
+                    }
+                    $('<p></p>').text('Apply the same HP target to every member of this team:').appendTo(team);
+                    var presets = $('<div class="hpPresets"></div>').appendTo(team);
+                    $('<button type="button" class="hpPreset"></button>')
+                        .attr('data-mode', 'value')
+                        .attr('data-value', '1')
+                        .text('1 HP')
+                        .appendTo(presets);
+                    $.each([10, 25, 50, 75, 100], function (presetIndex, percent) {
+                        $('<button type="button" class="hpPreset"></button>')
+                            .attr('data-mode', 'percent')
+                            .attr('data-value', percent)
+                            .text(percent + '% HP')
+                            .appendTo(presets);
+                    });
+                    var resourceActions = $('<div class="hpPresets"></div>').appendTo(team);
+                    $.each(['mp', 'tp'], function (resourceIndex, resource) {
+                        var gainMethod = resource === 'mp' ? 'gainMp' : 'gainTp';
+                        var available = group.battlers.some(function (battler) {
+                            return typeof battler[gainMethod] === 'function' && isFinite(Number(battler[resource]));
+                        });
+                        if (!available) return;
+                        $('<button type="button" class="hpPreset hpSetResourceZero"></button>')
+                            .attr('data-resource', resource)
+                            .attr('data-target-type', group.type)
+                            .text('Set ' + resource.toUpperCase() + ' to 0')
+                            .appendTo(resourceActions);
+                    });
+                    if (!resourceActions.children().length) resourceActions.remove();
+                    var custom = $('<div class="hpCustom"></div>').appendTo(team);
+                    $('<input type="number" min="0" step="1" class="hpValueInput" placeholder="HP value">').appendTo(custom);
+                    $('<button type="button" class="hpSetValue">Set HP for team</button>').appendTo(custom);
+                    $('<input type="number" min="0" max="100" step="any" class="hpPercentInput" placeholder="% of max HP">').appendTo(custom);
+                    $('<button type="button" class="hpSetPercent">Set % for team</button>').appendTo(custom);
+                    container.append(team);
+                });
+            }
+            function setBattlerTeamHp(type, mode, value) {
+                var battlers = getHpTeam(type);
+                if (!battlers.length) {
+                    refreshBattlerHpControls();
+                    return;
+                }
+                var amount = Number(value);
+                if (!isFinite(amount) || amount < 0 || (mode === 'percent' && amount > 100)) {
+                    alert(mode === 'percent' ? 'Enter a percentage from 0 to 100.' : 'Enter a non-negative HP value.');
+                    return;
+                }
+                $.each(battlers, function (index, battler) {
+                    var targetHp = mode === 'percent' ? Math.round(battler.mhp * amount / 100) : Math.floor(amount);
+                    targetHp = Math.max(0, Math.min(battler.mhp, targetHp));
+                    battler.gainHp(targetHp - battler.hp);
+                });
+                refreshBattlerHpControls();
+            }
+            $(document).on('click', '.hpPreset', function () {
+                if ($(this).hasClass('hpSetResourceZero')) {
+                    setBattlerTeamResource($(this).attr('data-target-type'), $(this).attr('data-resource'));
+                    return;
+                }
+                var team = $(this).closest('.hpTeam');
+                setBattlerTeamHp(team.attr('data-target-type'), $(this).attr('data-mode'), $(this).attr('data-value'));
+            });
+            $(document).on('click', '.hpSetValue, .hpSetPercent', function () {
+                var team = $(this).closest('.hpTeam');
+                var isPercent = $(this).hasClass('hpSetPercent');
+                var input = team.find(isPercent ? '.hpPercentInput' : '.hpValueInput');
+                if (input.val() === '') {
+                    alert(isPercent ? 'Enter a percentage from 0 to 100.' : 'Enter an HP value.');
+                    return;
+                }
+                setBattlerTeamHp(team.attr('data-target-type'), isPercent ? 'percent' : 'value', input.val());
+            });
+            function setBattlerTeamResource(type, resource) {
+                var battlers = getHpTeam(type);
+                var method = resource === 'mp' ? 'gainMp' : 'gainTp';
+                $.each(battlers, function (index, battler) {
+                    var current = Number(battler[resource]);
+                    if (typeof battler[method] === 'function' && isFinite(current) && current !== 0) {
+                        battler[method](-current);
+                    }
+                });
+            }
+            function CheckEncounterState() {
+                if (!opener.$gameSystem || !opener.$gamePlayer || !opener.$gameMap) return;
+                var enabled = opener.$gameSystem.isEncounterEnabled();
+                $('.BattleManager[data-type=ToggleRandomEncounters]').text(enabled ? 'Disable' : 'Enable');
+                $('#randomEncounterStatus').text(enabled ? 'Enabled' : 'Disabled');
+                var steps = Number(opener.$gamePlayer._encounterCount);
+                $('#randomEncounterSteps').text(isFinite(steps) ? Math.max(0, Math.ceil(steps)) : 'N/A');
+            }
+            setInterval(CheckEncounterState, 500);
             function CheckAutoWin() {
                 if (opener.$gameParty.isAutoWinBattle()) {
                     $('.BattleManager[data-type=AutoWin]').html("Disable");
@@ -1261,6 +1997,48 @@ function populateItems(file, target, isSwitch) {
         var clipboard = gui.Clipboard.get();
 
         var FrozenItems = [];
+        function frozenTargetIndex(id, fileType, targetClass) {
+            return FrozenItems.findIndex(function (entry) {
+                return String(entry[0]) === String(id) && entry[2] === fileType && entry[3] === targetClass;
+            });
+        }
+        function syncItemLockButton(row) {
+            var valueTarget = row.children('.itemName').children('.itemHas');
+            var freezeTarget = row.children('a[data-id][data-type]').last();
+            var button = row.children('.itemLockButton');
+            if (!valueTarget.length || !freezeTarget.length) return;
+            var locked = frozenTargetIndex(freezeTarget.attr('data-id'), freezeTarget.attr('data-type'), freezeTarget.attr('class')) !== -1;
+            valueTarget.toggleClass('frozenValue', locked);
+            if (button.length) {
+                button.text(locked ? 'Unlock' : 'Lock').attr('aria-pressed', locked ? 'true' : 'false');
+            }
+        }
+        function addItemLockButton(row) {
+            var freezeTarget = row.children('a[data-id][data-type]').last();
+            var fileType = freezeTarget.attr('data-type');
+            if (!freezeTarget.length || (fileType !== 'system.json' && fileType !== 'items.json' && fileType !== 'weapons.json')) return;
+            row.addClass('lockableItem');
+            if (row.children('.addToItem, .removeFromItem').length) {
+                row.addClass('lockableItemWithAmount');
+            }
+            if (!row.children('.itemLockButton').length) {
+                $('<button type="button" class="itemLockButton" aria-pressed="false">Lock</button>').insertBefore(freezeTarget);
+            }
+            syncItemLockButton(row);
+        }
+        function toggleItemLock(valueTarget, freezeTarget) {
+            var id = freezeTarget.attr('data-id');
+            var fileType = freezeTarget.attr('data-type');
+            var targetClass = freezeTarget.attr('class');
+            var existingIndex = frozenTargetIndex(id, fileType, targetClass);
+            if (existingIndex === -1) {
+                FrozenItems.push([id, valueTarget.attr('data-has'), fileType, targetClass]);
+            } else {
+                FrozenItems.splice(existingIndex, 1);
+            }
+            var row = valueTarget.closest('.item');
+            syncItemLockButton(row);
+        }
         setInterval(function () {
             $.each(FrozenItems, function (index, value) {
                 //ItemID, Value, Type, Switch/Variable/Item
@@ -1284,29 +2062,16 @@ function populateItems(file, target, isSwitch) {
                 openerType[$(this)[0]] = value;
             });
         }, 1000)
-        Array.prototype.indexOfForArrays = function (search) {
-            var searchJson = JSON.stringify(search);
-            var arrJson = this.map(JSON.stringify);
-
-            return arrJson.indexOf(searchJson);
-        };
-        function RemoveFrozenItems(Arr) {
-            if (FrozenItems.indexOfForArrays(Arr) > -1) {
-                FrozenItems.splice(FrozenItems.indexOfForArrays(Arr), 1);
-                RemoveFrozenItems(Arr);
-            }
-        }
+        $(document).on('click', '.itemLockButton', function () {
+            var row = $(this).closest('.item');
+            var valueTarget = row.children('.itemName').children('.itemHas');
+            var freezeTarget = row.children('a[data-id][data-type]').last();
+            toggleItemLock(valueTarget, freezeTarget);
+        });
         $(document).on('click', '.contextMenu li, .contextMenuHelp li', function () {
             switch ($(this).attr('data-type')) {
                 case 'freeze':
-                    var TargetData = [FreezeTarget.attr('data-id'), CopyAmountValue, FreezeTarget.attr('data-type'), FreezeTarget.attr('class')];
-                    if (!$(FrozenItem).hasClass('frozenValue')) {
-                        $(FrozenItem).addClass('frozenValue');
-                        FrozenItems.push(TargetData);
-                    } else {
-                        $(FrozenItem).removeClass('frozenValue');
-                        RemoveFrozenItems(TargetData);
-                    }
+                    toggleItemLock($(FrozenItem), FreezeTarget);
                     //console.info(FrozenItems);
                     break;
                 case 'name':
@@ -1474,6 +2239,51 @@ function populateItems(file, target, isSwitch) {
         clear: both;
     }
 
+    #battlerHpControls {
+        clear: both;
+        padding-top: 8px;
+    }
+
+    #battlerHpControls h3 {
+        margin: 8px 0 4px;
+        font-size: 15px;
+    }
+
+    .hpTeam {
+        clear: both;
+        margin: 5px 0;
+        padding: 6px;
+        border: 1px solid #236F98;
+        background: rgba(56, 126, 163, .12);
+    }
+
+    .hpTeam p {
+        margin: 4px 0;
+    }
+
+    .hpPresets, .hpCustom {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-top: 4px;
+    }
+
+    .hpTeam button {
+        float: none;
+        min-height: 26px;
+        padding: 3px 6px;
+        border: 1px solid #236F98;
+        background: #387EA3;
+        color: #0A344A;
+        cursor: pointer;
+    }
+
+    .hpCustom input {
+        box-sizing: border-box;
+        width: 120px;
+        min-height: 26px;
+    }
+
     .actorItem, #goldLoader {
         float: left;
         width: 100%;
@@ -1574,16 +2384,38 @@ function populateItems(file, target, isSwitch) {
         text-overflow: ellipsis;
     }
 
+    .itemSortControls {
+        display: flex;
+        clear: both;
+        gap: 5px;
+        padding: 5px;
+    }
+
+    .itemSortButton {
+        flex: 1;
+        padding: 5px;
+        border: 1px solid #236F98;
+        background-color: #387EA3;
+        color: #0A344A;
+        font: inherit;
+        cursor: pointer;
+    }
+
+        .itemSortButton:hover, .itemSortButton:focus {
+            background-color: #3F7693;
+        }
+
         .item span.itemName b {
             float: left;
             margin-right: 2px;
         }
 
     .item a.addItem, .item a.addItemVariable, .item a.boolean {
+        box-sizing: border-box;
         float: right;
         width: calc(50% / 3 - 2px);
         height: 28px;
-        line-height: 30px;
+        line-height: 26px;
         border: 1px solid #236F98;
         background-color: #387EA3;
         color: #0A344A;
@@ -2026,6 +2858,39 @@ function populateItems(file, target, isSwitch) {
         text-indent: 5px;
     }
 
+    .item.lockableItem {
+        padding-bottom: 0;
+    }
+
+    .itemLockButton {
+        box-sizing: border-box;
+        position: absolute;
+        right: calc(50% / 3);
+        top: 0;
+        z-index: 1000;
+        width: calc(50% / 3 - 2px);
+        height: 28px;
+        padding: 0;
+        border: 1px solid #236F98;
+        background-color: #387EA3;
+        color: #0A344A;
+        font: inherit;
+        font-size: 12px;
+        line-height: 26px;
+        cursor: pointer;
+    }
+
+    .item.lockableItemWithAmount .addToItem,
+    .item.lockableItemWithAmount .removeFromItem {
+        right: calc(100% / 3);
+    }
+
+    .itemLockButton[aria-pressed="true"] {
+        background-color: #A33838;
+        border-color: #5F3B3B;
+        color: #FFF;
+    }
+
         .item:nth-child(even) {
             background-color: #F4F4F4;
         }
@@ -2250,11 +3115,145 @@ function populateItems(file, target, isSwitch) {
     .logText {
         margin: 0;
         width: 100%;
-        height: calc(100% - 80px);
-        resize: none;
-        overflow: scroll;
-        white-space: nowrap;
-        outline: none;
+        height: calc(100% - 110px);
+        overflow-y: auto;
+        white-space: normal;
+    }
+
+    .logFilters {
+        display: flex;
+        gap: 5px;
+        width: 100%;
+        margin: 8px 0;
+    }
+
+    .logFilter {
+        flex: 1;
+        padding: 5px;
+        border: 1px solid #173C4F;
+        border-radius: 2px;
+        background-color: #387EA3;
+        color: #0A344A;
+        font: inherit;
+        cursor: pointer;
+    }
+
+        .logFilter:hover, .logFilter.active {
+            background-color: #326D8C;
+        }
+
+        .logFilter:focus-visible {
+            outline: 2px solid #55A2CB;
+            outline-offset: 1px;
+        }
+
+    .logEntry {
+        display: flex;
+        align-items: flex-start;
+        gap: 6px;
+        box-sizing: border-box;
+        float: none;
+        width: 100%;
+        padding: 5px;
+    }
+
+    .logEntry.logEntryFiltered {
+        display: none;
+    }
+
+    .logEntryOpen, .logEventSearch {
+        float: none;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+    }
+
+    .logEntryOpen {
+        flex: 1;
+        padding: 0;
+        text-align: left;
+    }
+
+    .logEventSearch {
+        flex: none;
+        padding: 2px 5px;
+        border: 1px solid #387EA3;
+        color: #55A2CB;
+        font-size: 12px;
+    }
+
+    .logEntryOpen:hover, .logEventSearch:hover {
+        background: rgba(56, 126, 163, .2);
+    }
+
+    .logTimestamp, .logChange {
+        display: block;
+        float: none;
+    }
+
+    #eventSearch {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 10000000;
+        padding: 24px;
+        background: rgba(0, 0, 0, .65);
+    }
+
+    #eventSearch .eventSearchPanel {
+        box-sizing: border-box;
+        width: min(650px, 100%);
+        max-height: 80vh;
+        margin: 5vh auto 0;
+        padding: 16px;
+        overflow: auto;
+        background: #f1f1f1;
+        border: 1px solid #9c9c9c;
+        border-radius: 4px;
+        color: #0A344A;
+    }
+
+    #eventSearchResults {
+        max-height: 60vh;
+        overflow-y: auto;
+    }
+
+    .eventSearchResult {
+        padding: 6px 0;
+        border-bottom: 1px solid #bcdbec;
+    }
+
+    .eventSearchTeleport {
+        display: block;
+        float: none;
+        margin-top: 5px;
+        padding: 4px 8px;
+        border: 1px solid #236F98;
+        background: #387EA3;
+        color: #0A344A;
+        cursor: pointer;
+    }
+
+    .eventSearchNoTeleport {
+        display: block;
+        margin-top: 5px;
+        color: #933f3f;
+    }
+
+    .eventSearchError {
+        color: #933f3f;
+    }
+
+    #closeEventSearch {
+        margin-top: 10px;
+        padding: 6px 14px;
+    }
+
+    .item.logTarget {
+        outline: 2px solid #e2a3a3;
+        outline-offset: -2px;
     }
 
     .contextMenu, .contextMenuHelp {
@@ -2269,6 +3268,56 @@ function populateItems(file, target, isSwitch) {
         background-color: #f1f1f1;
         border: 1px solid #9c9c9c;
         border-radius: 2px;
+    }
+
+    #skillPicker {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 10000000;
+        padding: 24px;
+        background: rgba(0, 0, 0, .65);
+    }
+
+    #skillPicker .skillPickerPanel {
+        width: min(520px, 100%);
+        max-height: 80vh;
+        margin: 5vh auto 0;
+        padding: 16px;
+        overflow: auto;
+        background: #f1f1f1;
+        border: 1px solid #9c9c9c;
+        border-radius: 4px;
+        color: #0A344A;
+    }
+
+    #skillSearch {
+        box-sizing: border-box;
+        width: 100%;
+        margin: 10px 0;
+        padding: 8px;
+    }
+
+    #skillPickerList {
+        max-height: 55vh;
+        overflow-y: auto;
+    }
+
+    #skillPickerList .skillChoice, #closeSkillPicker {
+        display: block;
+        box-sizing: border-box;
+        width: 100%;
+        margin: 2px 0;
+        padding: 8px;
+        border: 1px solid #236F98;
+        background: #fff;
+        color: #0A344A;
+        text-align: left;
+        cursor: pointer;
+    }
+
+    #skillPickerList .skillChoice:hover, #closeSkillPicker:hover {
+        background: #daeef9;
     }
 
     .contextMenuHelp {
@@ -2370,10 +3419,30 @@ function populateItems(file, target, isSwitch) {
         <span class="headerCol" data-toggle="favoriteLoader"><i class="fas fa-heart"></i>&nbsp;Favorites</span>
     </div>
     <div class="right">
-        <div id="weaponLoader"></div>
-        <div id="armorLoader"></div>
-        <div id="itemLoader"></div>
-        <div id="variableLoader"></div>
+        <div id="weaponLoader">
+            <div class="itemSortControls">
+                <button type="button" class="itemSortButton" data-sort-target="#weaponLoader" data-sort-order="default">Index order</button>
+                <button type="button" class="itemSortButton" data-sort-target="#weaponLoader" data-sort-order="amount" title="Sort by amount; click again to reverse the order.">Sort by amount</button>
+            </div>
+        </div>
+        <div id="armorLoader">
+            <div class="itemSortControls">
+                <button type="button" class="itemSortButton" data-sort-target="#armorLoader" data-sort-order="default">Index order</button>
+                <button type="button" class="itemSortButton" data-sort-target="#armorLoader" data-sort-order="amount" title="Sort by amount; click again to reverse the order.">Sort by amount</button>
+            </div>
+        </div>
+        <div id="itemLoader">
+            <div class="itemSortControls">
+                <button type="button" class="itemSortButton" data-sort-target="#itemLoader" data-sort-order="default">Index order</button>
+                <button type="button" class="itemSortButton" data-sort-target="#itemLoader" data-sort-order="amount" title="Sort by amount; click again to reverse the order.">Sort by amount</button>
+            </div>
+        </div>
+        <div id="variableLoader">
+            <div class="itemSortControls">
+                <button type="button" class="itemSortButton" data-sort-target="#variableLoader" data-sort-order="default">Index order</button>
+                <button type="button" class="itemSortButton" data-sort-target="#variableLoader" data-sort-order="amount" title="Sort by amount; click again to reverse the order.">Sort by amount</button>
+            </div>
+        </div>
         <div id="switchLoader"></div>
         <div id="actorLoader">
             <div class="playerControl">
@@ -2387,6 +3456,10 @@ function populateItems(file, target, isSwitch) {
                     <span class="itemName"><i class="fas fa-flask-potion"></i>&nbsp;Recover all</span>
                     <a href="javascript:void(0);" draggable="false" class="BattleManager" data-type="Recover">Recover</a>
                 </div>
+                <div class="experimentItem">
+                    <span class="itemName">Instant kill all enemies skill</span>
+                    <a href="javascript:void(0);" draggable="false" class="BattleManager" data-type="GiveInstantKillSkill">Give to all actors</a>
+                </div>
             </div>
             <div class="actorItem">
             </div>
@@ -2398,12 +3471,21 @@ function populateItems(file, target, isSwitch) {
 
             </div>
             <div class="experimentItem">
+                <span class="itemName">Random encounters: <b id="randomEncounterStatus">Enabled</b></span>
+                <a href="javascript:void(0);" draggable="false" class="BattleManager" data-type="ToggleRandomEncounters">Disable</a>
+                <span class="itemName">Steps until next encounter: <b id="randomEncounterSteps">N/A</b></span>
+            </div>
+            <div class="experimentItem">
                 <span class="itemName">Hide/Show text window</span>
                 <a href="javascript:void(0);" draggable="false" class="GameTextManager" data-type="HideWindow">Disable</a>
             </div>
             <div class="experimentItem">
                 <span class="itemName">Allow to skip text</span>
                 <a href="javascript:void(0);" draggable="false" class="GameTextManager" data-type="SkipWindowText">Disable</a>
+            </div>
+            <div class="experimentItem">
+                <span class="itemName">Capture game screenshot</span>
+                <a href="javascript:void(0);" draggable="false" class="BattleManager" data-type="CaptureScreenshot">Save PNG</a>
             </div>
             <hr>
             <div class="experimentItem">
@@ -2426,6 +3508,8 @@ function populateItems(file, target, isSwitch) {
                 <span class="itemName">Auto win battles</span>
                 <a href="javascript:void(0);" draggable="false" class="BattleManager" data-type="AutoWin">Enable</a>
             </div>
+            <hr>
+            <div id="battlerHpControls"></div>
             <hr>
             <div class="experimentItem">
                 <span class="itemName">+1 to all weapons</span>
@@ -2462,8 +3546,14 @@ function populateItems(file, target, isSwitch) {
             <label>
                 <fieldset>
                     <span class="title">Log</span>
-                    <span class="description">Shows a detailed log of changes to variables, switches and items.</span>
-                    <textarea class="logText"></textarea>
+                    <span class="description">Shows changes to switches, variables, and items (including weapons and armors).</span>
+                    <div class="logFilters" role="group" aria-label="Filter log entries">
+                        <button type="button" class="logFilter active" data-category="all" aria-pressed="true">All</button>
+                        <button type="button" class="logFilter" data-category="switches" aria-pressed="false">Switches</button>
+                        <button type="button" class="logFilter" data-category="variables" aria-pressed="false">Variables</button>
+                        <button type="button" class="logFilter" data-category="items" aria-pressed="false">Items</button>
+                    </div>
+                    <div class="logText" role="log" aria-live="polite"></div>
                 </fieldset>
             </label>
         </div>
@@ -2546,4 +3636,19 @@ function populateItems(file, target, isSwitch) {
     <ul>
         <li data-type="help"><i class="fas fa-info-circle"></i>&nbsp;Help</li>
     </ul>
+</div>
+<div id="skillPicker" role="dialog" aria-modal="true" aria-labelledby="skillPickerTitle">
+    <div class="skillPickerPanel">
+        <strong id="skillPickerTitle">Choose a skill to add</strong>
+        <input type="search" id="skillSearch" placeholder="Search skills by ID or name">
+        <div id="skillPickerList"></div>
+        <button type="button" id="closeSkillPicker">Cancel</button>
+    </div>
+</div>
+<div id="eventSearch" role="dialog" aria-modal="true" aria-labelledby="eventSearchTitle">
+    <div class="eventSearchPanel">
+        <strong id="eventSearchTitle">Event search</strong>
+        <div id="eventSearchResults"></div>
+        <button type="button" id="closeEventSearch">Close</button>
+    </div>
 </div>
